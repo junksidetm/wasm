@@ -78,4 +78,27 @@ class ChatRichTextParserTest {
         assertEquals(1, strikeSpans.size)
         assertEquals("line", annotated.text.substring(strikeSpans[0].start, strikeSpans[0].end))
     }
+
+    @Test
+    fun testSearchQueryHighlightingIsCaseInsensitiveAndNonIntrusiveWhenBlank() {
+        val highlighted = ChatRichTextParser.parseInlineSingleLine(
+            text = "Meet at *Coffee* House for coffee tomorrow",
+            isDark = false,
+            textColor = Color.Black,
+            highlightQuery = "COFFEE"
+        )
+        assertEquals("Meet at Coffee House for coffee tomorrow", highlighted.text)
+        val highlightSpans = highlighted.spanStyles.filter { it.item.background == Color(0xCCFFEE58) }
+        assertEquals(2, highlightSpans.size)
+        assertEquals("Coffee", highlighted.text.substring(highlightSpans[0].start, highlightSpans[0].end))
+        assertEquals("coffee", highlighted.text.substring(highlightSpans[1].start, highlightSpans[1].end))
+
+        val noHighlight = ChatRichTextParser.parseInlineSingleLine(
+            text = "Meet at Coffee House",
+            isDark = false,
+            textColor = Color.Black,
+            highlightQuery = "   "
+        )
+        assertTrue(noHighlight.spanStyles.none { it.item.background == Color(0xCCFFEE58) })
+    }
 }

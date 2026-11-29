@@ -43,7 +43,8 @@ object ChatRichTextParser {
         text: String,
         isDark: Boolean,
         textColor: Color,
-        monoFontFamily: FontFamily = GoogleSansCodeFontFamily
+        monoFontFamily: FontFamily = GoogleSansCodeFontFamily,
+        highlightQuery: String = ""
     ): AnnotatedString {
         val builder = AnnotatedString.Builder()
         val codeBackground = if (isDark) Color(0x33FFFFFF) else Color(0x1A000000)
@@ -135,6 +136,24 @@ object ChatRichTextParser {
                 )
                 builder.addStringAnnotation(TAG_CODE, matched, start, end)
                 occupiedRanges.add(start until end)
+            }
+        }
+
+        // 4. Highlight active search query matches (case-insensitive)
+        val trimmedQuery = highlightQuery.trim()
+        if (trimmedQuery.isNotEmpty()) {
+            val highlightStyle = SpanStyle(
+                background = if (isDark) Color(0xB3FFD54F) else Color(0xCCFFEE58),
+                color = Color(0xFF111B21),
+                fontWeight = FontWeight.SemiBold
+            )
+            var searchStart = 0
+            while (searchStart < rendered.length) {
+                val matchIdx = rendered.indexOf(trimmedQuery, startIndex = searchStart, ignoreCase = true)
+                if (matchIdx == -1) break
+                val matchEnd = matchIdx + trimmedQuery.length
+                builder.addStyle(highlightStyle, matchIdx, matchEnd)
+                searchStart = matchEnd
             }
         }
 

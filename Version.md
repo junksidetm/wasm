@@ -1493,3 +1493,30 @@
   - Published standalone signed release **`v0.12.0`** on GitHub Releases (`wasm-universal-release.apk` & `wasm-fdroid-universal.apk`, `130,495,108` bytes, SHA-256 `2eca5011f5f31c2927599ad065a32b9cae5477ff87cf866af8e4a1409fe87ef5`).
   - `Deploy GitHub Pages` (`46186486561`): **completed / success**.
   - Signed `v0.12.0` tags verified and pushed across GitHub (`origin`), GitLab (`gitlab`), and Codeberg (`codeberg`).
+
+
+## [0.12.1-dev] - 2026-11-29 10:55 IST
+- **Figma SVG Speech Bubble & Grouping (`WasmChatBubbleGeometry.kt`, `WasmChatBubble.kt`, `ChatScreen.kt`, `InstagramScreen.kt`)**:
+  - Replaced uniform rounded-corner grouping with the custom Figma `Chat Bubble` silhouette (`WasmChatBubbleShape`) for the first message in each consecutive sender run (`isFirstInGroup == true`), rendering the sweeping top-right tail for outgoing messages and horizontally mirrored top-left tail for incoming messages.
+  - Locked tail geometry (`WasmChatBubbleGeometry.computeOutgoingTailMetrics`) to the exact SVG aspect ratio (`42.30 : 34.72 : 28.77 : 1.34`) at a fixed mobile scale (`0.6f`), allowing the `16.dp`-rounded rectangular message body to expand dynamically to fit any text or media without stretching the tail.
+  - Styled all subsequent messages from the same sender without a break (`isFirstInGroup == false`) as clean `16.dp` rounded rectangles aligned vertically with the first message's body edge.
+  - Applied the Figma `Mesage Area` safe bounds (`14.dp` horizontal, `13.dp` top padding) directly as content constraints inside `WasmChatBubbleContainer` (without rendering any white placeholder box) and separated the bottom timestamp/read-receipt footer strip across both WhatsApp (`ExpressiveChatBubble`) and Instagram (`InstagramChatBubble`).
+  - Added `WasmDoubleTick` in `WasmChatBubble.kt` using the exact Figma `Double Tick` vector paths (`stroke0_2095_919` / `stroke2_2095_919`) with cutout outline stroke and dark-mode contrast adaptation for WhatsApp outgoing messages.
+- **Tests (`WasmChatBubbleGeometryTest.kt`)**:
+  - Added JVM unit tests verifying constant tail sizing across variable bubble widths/heights, exact SVG aspect-ratio preservation, and corner-safe clamping on compact bubbles.
+
+
+## [0.12.1-dev-r2] - 2026-11-29 11:06 IST
+- **Scaling Refinement from `Normal Message` (`464x131`) & `Big Message` (`473x570`) Reference SVGs (`WasmChatBubbleGeometry.kt`, `ChatScreen.kt`, `InstagramScreen.kt`)**:
+  - Updated `Mesage Area` content inset constants to `10.dp` horizontal, `9.dp` top, `3.dp` footer spacing, `9.dp` footer end padding, and `5.dp` footer bottom padding to match the two reference SVGs' `x=9, y=8..9` inset proportions.
+  - Tuned `DEFAULT_TAIL_SCALE` to `0.7f` (`29.61.dp` protrusion, `24.30.dp` drop) so the fixed-size tail wing matches the bold reference proportions while staying strictly above the `16.dp` bottom corner on short single-line bubbles (`41.24.dp < 49.dp`), and adjusted `maxBodyWidth` to `252.dp` (group) / `282.dp` (1-on-1).
+
+
+## [0.12.1-dev-r3] - 2026-11-29 11:13 IST
+- **Chat UX & Media Polish (`ChatScreen.kt`, `InstagramScreen.kt`, `WasmClickableAnnotatedText.kt`, `ChatRichTextParser.kt`, `WasmChatMediaCards.kt`, `WasmChatBubble.kt`)**:
+  - Fixed multi-line quote accent bars (`> quote`) in `WhatsAppFormattedMessage` by using `Modifier.height(IntrinsicSize.Min)` on the quote `Row` and `Modifier.fillMaxHeight()` on the vertical bar.
+  - Added `onLongPress` to `WasmClickableAnnotatedText` (`detectTapGestures`) to copy plain message text to `LocalClipboardManager`, play `performWasmTickHaptic(true)`, and trigger `onConfirmation("Message copied")` without interfering with URL/phone/code taps.
+  - Added case-insensitive `highlightQuery` support to `ChatRichTextParser.parseInlineSingleLine` and wired active conversation `searchQuery` into both `ExpressiveChatBubble` and `InstagramChatBubble`.
+  - Unified inline photo, video, and GIF card corner radii to `12.dp` inside bubbles (`ChatScreen.kt`, `WasmChatMediaCards.kt`) and added `semantics { contentDescription = "Read" }` on `WasmDoubleTick`.
+- **Tests (`ChatRichTextParserTest.kt`)**:
+  - Added `testSearchQueryHighlightingIsCaseInsensitiveAndNonIntrusiveWhenBlank` covering case-insensitive multi-match highlighting across formatted tokens and blank-query no-op behavior.

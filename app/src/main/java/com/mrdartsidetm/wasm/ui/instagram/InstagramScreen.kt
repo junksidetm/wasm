@@ -59,6 +59,8 @@ import com.mrdartsidetm.wasm.ui.ChatWallpaperContainer
 import com.mrdartsidetm.wasm.ui.ConversationAvatar
 import com.mrdartsidetm.wasm.ui.components.ChatSearchFilterBar
 import com.mrdartsidetm.wasm.ui.components.WasmAvatarCropperDialog
+import com.mrdartsidetm.wasm.ui.components.WasmChatBubbleContainer
+import com.mrdartsidetm.wasm.ui.components.WasmChatBubbleMetrics
 import com.mrdartsidetm.wasm.ui.components.WasmClickableAnnotatedText
 import com.mrdartsidetm.wasm.ui.components.WasmInlineAudioBubble
 import com.mrdartsidetm.wasm.ui.components.WasmInlineStickerOrGif
@@ -1224,6 +1226,7 @@ fun InstagramDmThreadScreen(
                                 showGroupAvatar = showGroupAvatar,
                                 isFirstInGroup = isFirstInGroup,
                                 isLastInGroup = isLastInGroup,
+                                searchQuery = searchQuery,
                                 audioPlayerManager = viewModel.audioPlayerManager,
                                 onImageClick = { onImageClick(it) },
                                 onVideoClick = { onVideoClick(it) },
@@ -1287,6 +1290,7 @@ fun InstagramChatBubble(
     showGroupAvatar: Boolean = false,
     isFirstInGroup: Boolean = true,
     isLastInGroup: Boolean = true,
+    searchQuery: String = "",
     audioPlayerManager: AudioPlayerManager,
     onImageClick: (File) -> Unit,
     onVideoClick: (File) -> Unit,
@@ -1295,27 +1299,15 @@ fun InstagramChatBubble(
 ) {
     val isDark = LocalIsDarkTheme.current
 
-    val bubbleAlignment = if (isMe) Alignment.CenterEnd else Alignment.CenterStart
-
-    val bubbleShape = if (isMe) {
-        when {
-            isFirstInGroup && isLastInGroup -> RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp)
-            isFirstInGroup -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp)
-            isLastInGroup -> RoundedCornerShape(topStart = 18.dp, topEnd = 6.dp, bottomStart = 18.dp, bottomEnd = 4.dp)
-            else -> RoundedCornerShape(topStart = 18.dp, topEnd = 6.dp, bottomStart = 18.dp, bottomEnd = 6.dp)
-        }
-    } else {
-        when {
-            isFirstInGroup && isLastInGroup -> RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
-            isFirstInGroup -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 18.dp)
-            isLastInGroup -> RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 4.dp, bottomEnd = 18.dp)
-            else -> RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 18.dp)
-        }
-    }
-
     val incomingBg = if (isDark) Color(0xFF262626) else Color(0xFFEFEFEF)
     val incomingTextColor = if (isDark) Color.White else Color(0xFF1C1E21)
     val bottomSpacing = if (isLastInGroup) 6.dp else 2.dp
+    val tailProtrusion = WasmChatBubbleMetrics.TailProtrusion
+
+    val visualMedia = mediaList.filter { it.first == "photo" || it.first == "video" || it.first == "gif" }
+    val audioMedia = mediaList.filter { it.first == "audio" }
+    val hasText = message.content.isNotBlank() && (mediaList.isEmpty() || message.content != message.sharedTitle)
+    val hasTimestamp = message.timestamp.isNotBlank()
 
     Column(
         modifier = Modifier
@@ -1344,18 +1336,26 @@ fun InstagramChatBubble(
                 }
             }
 
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 300.dp)
-                    .clip(bubbleShape)
-                    .then(
-                        if (isMe) {
-                            Modifier.background(InstagramDmOutgoingGradient)
-                        } else {
-                            Modifier.background(incomingBg)
-                        }
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            WasmChatBubbleContainer(
+                isOutgoing = isMe,
+                isFirstInGroup = isFirstInGroup,
+                backgroundColor = if (isMe) Color.Unspecified else incomingBg,
+                backgroundBrush = if (isMe) InstagramDmOutgoingGradient else null,
+                hasFooter = hasTimestamp,
+                maxBodyWidth = if (showGroupAvatar) 252.dp else 282.dp,
+                footer = {
+                    if (hasTimestamp) {
+                        Text(
+                            text = message.timestamp,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            color = if (isMe) {
+                                Color.White.copy(alpha = 0.78f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                            }
+                        )
+                    }
+                }
             ) {
                 // Sender name (only rendered in Group chats)
                 if (showSenderName) {
@@ -1369,7 +1369,6 @@ fun InstagramChatBubble(
                 }
 
                 // Grouped Photos & Videos Collage (Single or Multi-item grid)
-                val visualMedia = mediaList.filter { it.first == "photo" || it.first == "video" || it.first == "gif" }
                 if (visualMedia.isNotEmpty()) {
                     InstagramMediaCollage(
                         mediaList = visualMedia,
@@ -1378,12 +1377,13 @@ fun InstagramChatBubble(
                         onExpandGroup = { onOpenGroupMedia(visualMedia) },
                         onConfirmation = onConfirmation
                     )
-                    Spacer(Modifier.height(4.dp))
+                    if (audioMedia.isNotEmpty() || message.sharedUrl != null || hasText) {
+                        Spacer(Modifier.height(4.dp))
+                    }
                 }
 
                 // Voice notes (Audio) with long-press Downloads/!WASM support
-                val audioMedia = mediaList.filter { it.first == "audio" }
-                for ((_, audioFile) in audioMedia) {
+                audioMedia.forEachIndexed { audioIndex, (_, audioFile) ->
                     WasmInlineAudioBubble(
                         file = audioFile,
                         audioPlayerManager = audioPlayerManager,
@@ -1392,7 +1392,9 @@ fun InstagramChatBubble(
                         containerColor = if (isMe) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
                         onConfirmation = onConfirmation
                     )
-                    Spacer(Modifier.height(4.dp))
+                    if (audioIndex < audioMedia.lastIndex || message.sharedUrl != null || hasText) {
+                        Spacer(Modifier.height(4.dp))
+                    }
                 }
 
                 // Shared Reel or Link
@@ -1403,17 +1405,20 @@ fun InstagramChatBubble(
                         isReel = message.mediaType == "reel",
                         isMe = isMe
                     )
-                    Spacer(Modifier.height(4.dp))
+                    if (hasText) {
+                        Spacer(Modifier.height(4.dp))
+                    }
                 }
 
                 // Text Content (single-line rich formatting + clickable links, numbers & codes)
-                if (message.content.isNotBlank() && (mediaList.isEmpty() || message.content != message.sharedTitle)) {
+                if (hasText) {
                     val bubbleTextColor = if (isMe) Color.White else incomingTextColor
-                    val formatted = remember(message.content, isDark, bubbleTextColor) {
+                    val formatted = remember(message.content, isDark, bubbleTextColor, searchQuery) {
                         ChatRichTextParser.parseInlineSingleLine(
                             text = message.content,
                             isDark = isDark,
-                            textColor = bubbleTextColor
+                            textColor = bubbleTextColor,
+                            highlightQuery = searchQuery
                         )
                     }
                     WasmClickableAnnotatedText(
@@ -1423,28 +1428,18 @@ fun InstagramChatBubble(
                         onConfirmation = onConfirmation
                     )
                 }
-
-                // Timestamp
-                if (message.timestamp.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = message.timestamp,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                        color = if (isMe) Color.White.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.align(Alignment.End)
-                    )
-                }
             }
         }
 
-        // Reaction pill underneath
+        // Reaction pill underneath (aligned to bubble body rather than tail gutter)
         if (!message.reactions.isNullOrBlank()) {
+            val reactionStart = if (isMe) 0.dp else (if (showGroupAvatar) 34.dp else 0.dp) + tailProtrusion + 8.dp
+            val reactionEnd = if (isMe) tailProtrusion + 8.dp else 0.dp
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shadowElevation = 1.dp,
-                modifier = Modifier
-                    .padding(top = 2.dp, start = if (isMe) 0.dp else 8.dp, end = if (isMe) 8.dp else 0.dp)
+                modifier = Modifier.padding(top = 2.dp, start = reactionStart, end = reactionEnd)
             ) {
                 Text(
                     text = message.reactions,

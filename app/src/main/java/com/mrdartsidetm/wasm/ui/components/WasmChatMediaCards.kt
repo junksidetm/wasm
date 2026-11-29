@@ -74,7 +74,7 @@ fun WasmInlineStickerOrGif(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 120.dp, max = 210.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .combinedClickable(
                     onClick = {},
                     onLongClick = {
@@ -352,7 +352,7 @@ fun WasmInlineVideoCard(
             .fillMaxWidth()
             .height(176.dp)
             .wasmLuminousElasticClickable(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 pressedScale = 0.97f,
                 onClick = onClick
             )

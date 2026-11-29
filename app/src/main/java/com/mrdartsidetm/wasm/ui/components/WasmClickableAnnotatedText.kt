@@ -13,9 +13,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import com.mrdartsidetm.wasm.ui.motion.performWasmTickHaptic
 import com.mrdartsidetm.wasm.util.AttachmentOpenHelper
 import com.mrdartsidetm.wasm.util.ChatRichTextParser
 
@@ -33,6 +35,7 @@ fun WasmClickableAnnotatedText(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val view = LocalView.current
     var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
 
     Text(
@@ -41,28 +44,37 @@ fun WasmClickableAnnotatedText(
         style = style,
         onTextLayout = { layoutResult = it },
         modifier = modifier.pointerInput(text) {
-            detectTapGestures { offset ->
-                val layout = layoutResult ?: return@detectTapGestures
-                val charOffset = layout.getOffsetForPosition(offset)
+            detectTapGestures(
+                onLongPress = {
+                    if (text.text.isNotBlank()) {
+                        view.performWasmTickHaptic(true)
+                        clipboard.setText(AnnotatedString(text.text))
+                        onConfirmation("Message copied")
+                    }
+                },
+                onTap = { offset ->
+                    val layout = layoutResult ?: return@detectTapGestures
+                    val charOffset = layout.getOffsetForPosition(offset)
 
-                val urlAnnotation = text.getStringAnnotations(ChatRichTextParser.TAG_URL, charOffset, charOffset).firstOrNull()
-                if (urlAnnotation != null) {
-                    AttachmentOpenHelper.openExternalUrl(context, urlAnnotation.item)
-                    return@detectTapGestures
-                }
+                    val urlAnnotation = text.getStringAnnotations(ChatRichTextParser.TAG_URL, charOffset, charOffset).firstOrNull()
+                    if (urlAnnotation != null) {
+                        AttachmentOpenHelper.openExternalUrl(context, urlAnnotation.item)
+                        return@detectTapGestures
+                    }
 
-                val phoneAnnotation = text.getStringAnnotations(ChatRichTextParser.TAG_PHONE, charOffset, charOffset).firstOrNull()
-                if (phoneAnnotation != null) {
-                    AttachmentOpenHelper.dialPhoneNumber(context, phoneAnnotation.item)
-                    return@detectTapGestures
-                }
+                    val phoneAnnotation = text.getStringAnnotations(ChatRichTextParser.TAG_PHONE, charOffset, charOffset).firstOrNull()
+                    if (phoneAnnotation != null) {
+                        AttachmentOpenHelper.dialPhoneNumber(context, phoneAnnotation.item)
+                        return@detectTapGestures
+                    }
 
-                val codeAnnotation = text.getStringAnnotations(ChatRichTextParser.TAG_CODE, charOffset, charOffset).firstOrNull()
-                if (codeAnnotation != null) {
-                    clipboard.setText(AnnotatedString(codeAnnotation.item))
-                    onConfirmation("Copied code: ${codeAnnotation.item}")
+                    val codeAnnotation = text.getStringAnnotations(ChatRichTextParser.TAG_CODE, charOffset, charOffset).firstOrNull()
+                    if (codeAnnotation != null) {
+                        clipboard.setText(AnnotatedString(codeAnnotation.item))
+                        onConfirmation("Copied code: ${codeAnnotation.item}")
+                    }
                 }
-            }
+            )
         }
     )
 }

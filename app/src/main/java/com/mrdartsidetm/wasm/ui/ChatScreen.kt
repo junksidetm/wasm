@@ -54,7 +54,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mrdartsidetm.wasm.R
 import com.mrdartsidetm.wasm.ui.components.ChatSearchFilterBar
 import com.mrdartsidetm.wasm.ui.components.WasmAvatarCropperDialog
+import com.mrdartsidetm.wasm.ui.components.WasmChatBubbleContainer
 import com.mrdartsidetm.wasm.ui.components.WasmClickableAnnotatedText
+import com.mrdartsidetm.wasm.ui.components.WasmDoubleTick
 import com.mrdartsidetm.wasm.ui.components.WasmExternalFileCard
 import com.mrdartsidetm.wasm.ui.components.WasmInlineAudioBubble
 import com.mrdartsidetm.wasm.ui.components.WasmInlineStickerOrGif
@@ -1032,6 +1034,7 @@ private fun WhatsAppChatDetailScreen(
                                 showGroupAvatar = showGroupAvatar,
                                 isFirstInGroup = isFirstInGroup,
                                 isLastInGroup = isLastInGroup,
+                                searchQuery = searchQuery,
                                 mediaDir = chatMediaDir,
                                 audioPlayerManager = viewModel.audioPlayerManager,
                                 onImageClick = onImageClick,
@@ -1147,6 +1150,7 @@ fun ExpressiveChatBubble(
     showGroupAvatar: Boolean = false,
     isFirstInGroup: Boolean = true,
     isLastInGroup: Boolean = true,
+    searchQuery: String = "",
     mediaDir: File,
     audioPlayerManager: AudioPlayerManager? = null,
     onImageClick: (File) -> Unit,
@@ -1172,23 +1176,6 @@ fun ExpressiveChatBubble(
         Color(0xFF8696A0)
     } else {
         Color(0xFF667781)
-    }
-
-    // Material 3 Expressive corner grouping for individual bubbles
-    val bubbleShape = if (isMe) {
-        when {
-            isFirstInGroup && isLastInGroup -> RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)
-            isFirstInGroup -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 6.dp)
-            isLastInGroup -> RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
-            else -> RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomStart = 16.dp, bottomEnd = 6.dp)
-        }
-    } else {
-        when {
-            isFirstInGroup && isLastInGroup -> RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)
-            isFirstInGroup -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 6.dp, bottomEnd = 16.dp)
-            isLastInGroup -> RoundedCornerShape(topStart = 6.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)
-            else -> RoundedCornerShape(topStart = 6.dp, topEnd = 16.dp, bottomStart = 6.dp, bottomEnd = 16.dp)
-        }
     }
 
     val bottomSpacing = if (isLastInGroup) 6.dp else 2.dp
@@ -1254,68 +1241,28 @@ fun ExpressiveChatBubble(
                 }
             }
         } else {
-            Surface(
-                shape = bubbleShape,
-                color = bubbleColor,
-                shadowElevation = 1.dp,
-                tonalElevation = 0.dp,
-                modifier = Modifier.widthIn(min = 72.dp, max = 310.dp)
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
-                    if (showSenderName) {
-                        Text(
-                            text = message.sender,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = getWhatsAppAvatarColor(message.sender),
-                            modifier = Modifier.padding(bottom = 2.dp)
-                        )
-                    }
+            val isRedundantPlaceholder = !message.mediaName.isNullOrBlank() &&
+                    (message.content.equals("${message.mediaName} (file attached)", ignoreCase = true) ||
+                     message.content.equals("<attached: ${message.mediaName}>", ignoreCase = true))
 
-                    // Render media attachment if present
-                    if (mediaFile != null && !message.mediaName.isNullOrBlank()) {
-                        MediaAttachmentCard(
-                            file = mediaFile,
-                            fileName = message.mediaName,
-                            bubbleContentColor = contentTextColor,
-                            audioPlayerManager = audioPlayerManager,
-                            onImageClick = onImageClick,
-                            onVideoClick = onVideoClick,
-                            onConfirmation = onConfirmation
-                        )
-                        Spacer(Modifier.height(4.dp))
-                    }
+            val isEditedMessage = message.content.endsWith("<This message was edited>", ignoreCase = true)
+            val displayContent = if (isEditedMessage) {
+                message.content.removeSuffix("<This message was edited>").trimEnd()
+            } else {
+                message.content
+            }
+            val hasMedia = mediaFile != null && !message.mediaName.isNullOrBlank()
+            val hasText = (!isRedundantPlaceholder && displayContent.isNotBlank()) ||
+                (message.mediaName.isNullOrBlank() && displayContent.isBlank())
 
-                    // Render text if not just a file placeholder
-                    val isRedundantPlaceholder = !message.mediaName.isNullOrBlank() &&
-                            (message.content.equals("${message.mediaName} (file attached)", ignoreCase = true) ||
-                             message.content.equals("<attached: ${message.mediaName}>", ignoreCase = true))
-
-                    val isEditedMessage = message.content.endsWith("<This message was edited>", ignoreCase = true)
-                    val displayContent = if (isEditedMessage) {
-                        message.content.removeSuffix("<This message was edited>").trimEnd()
-                    } else {
-                        message.content
-                    }
-
-                    if (!isRedundantPlaceholder && displayContent.isNotBlank()) {
-                        WhatsAppFormattedMessage(
-                            content = displayContent,
-                            textColor = contentTextColor,
-                            onConfirmation = onConfirmation
-                        )
-                    } else if (message.mediaName.isNullOrBlank() && displayContent.isBlank()) {
-                        Text(
-                            text = "Unsupported or empty message",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontStyle = FontStyle.Italic,
-                            color = timestampColor
-                        )
-                    }
-
-                    // Timestamp and read receipt
+            WasmChatBubbleContainer(
+                isOutgoing = isMe,
+                isFirstInGroup = isFirstInGroup,
+                backgroundColor = bubbleColor,
+                hasFooter = true,
+                maxBodyWidth = if (showGroupAvatar) 252.dp else 282.dp,
+                footer = {
                     Row(
-                        modifier = Modifier.align(Alignment.End),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -1334,14 +1281,55 @@ fun ExpressiveChatBubble(
                             color = timestampColor
                         )
                         if (isMe) {
-                            Icon(
-                                imageVector = Icons.Default.DoneAll,
-                                contentDescription = "Read",
-                                tint = Color(0xFF53BDEB),
-                                modifier = Modifier.size(14.dp)
+                            WasmDoubleTick(
+                                tickColor = if (isDark) Color(0xFF53BDEB) else Color(0xFF0078D4),
+                                outlineColor = if (isDark) bubbleColor else Color.White
                             )
                         }
                     }
+                }
+            ) {
+                if (showSenderName) {
+                    Text(
+                        text = message.sender,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = getWhatsAppAvatarColor(message.sender),
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+
+                // Render media attachment if present
+                if (hasMedia) {
+                    MediaAttachmentCard(
+                        file = mediaFile!!,
+                        fileName = message.mediaName!!,
+                        bubbleContentColor = contentTextColor,
+                        audioPlayerManager = audioPlayerManager,
+                        onImageClick = onImageClick,
+                        onVideoClick = onVideoClick,
+                        onConfirmation = onConfirmation
+                    )
+                    if (hasText) {
+                        Spacer(Modifier.height(4.dp))
+                    }
+                }
+
+                // Render text if not just a file placeholder
+                if (!isRedundantPlaceholder && displayContent.isNotBlank()) {
+                    WhatsAppFormattedMessage(
+                        content = displayContent,
+                        textColor = contentTextColor,
+                        highlightQuery = searchQuery,
+                        onConfirmation = onConfirmation
+                    )
+                } else if (message.mediaName.isNullOrBlank() && displayContent.isBlank()) {
+                    Text(
+                        text = "Unsupported or empty message",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontStyle = FontStyle.Italic,
+                        color = timestampColor
+                    )
                 }
             }
         }
@@ -1364,6 +1352,7 @@ fun ExpressiveChatBubble(
 fun WhatsAppFormattedMessage(
     content: String,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
+    highlightQuery: String = "",
     onConfirmation: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -1381,8 +1370,8 @@ fun WhatsAppFormattedMessage(
     }
 
     if (!hasBlockElements) {
-        val annotated = remember(content, isDark, textColor, monoFontFamily) {
-            parseWhatsAppInlineFormattedText(content, isDark, textColor, monoFontFamily)
+        val annotated = remember(content, isDark, textColor, monoFontFamily, highlightQuery) {
+            parseWhatsAppInlineFormattedText(content, isDark, textColor, monoFontFamily, highlightQuery)
         }
         WasmClickableAnnotatedText(
             text = annotated,
@@ -1403,14 +1392,15 @@ fun WhatsAppFormattedMessage(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.Top
                         ) {
                             Box(
                                 modifier = Modifier
                                     .width(3.dp)
+                                    .fillMaxHeight()
                                     .padding(vertical = 2.dp)
-                                    .height(18.dp)
                                     .background(
                                         color = WhatsAppAccentGreen,
                                         shape = RoundedCornerShape(2.dp)
@@ -1418,7 +1408,7 @@ fun WhatsAppFormattedMessage(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             WasmClickableAnnotatedText(
-                                text = parseWhatsAppInlineFormattedText(quoteText, isDark, textColor, monoFontFamily),
+                                text = parseWhatsAppInlineFormattedText(quoteText, isDark, textColor, monoFontFamily, highlightQuery),
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontStyle = FontStyle.Italic
                                 ),
@@ -1442,7 +1432,7 @@ fun WhatsAppFormattedMessage(
                                 color = WhatsAppAccentGreen
                             )
                             WasmClickableAnnotatedText(
-                                text = parseWhatsAppInlineFormattedText(itemText, isDark, textColor, monoFontFamily),
+                                text = parseWhatsAppInlineFormattedText(itemText, isDark, textColor, monoFontFamily, highlightQuery),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = textColor,
                                 onConfirmation = onConfirmation
@@ -1465,7 +1455,7 @@ fun WhatsAppFormattedMessage(
                                 color = WhatsAppAccentGreen
                             )
                             WasmClickableAnnotatedText(
-                                text = parseWhatsAppInlineFormattedText(itemText, isDark, textColor, monoFontFamily),
+                                text = parseWhatsAppInlineFormattedText(itemText, isDark, textColor, monoFontFamily, highlightQuery),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = textColor,
                                 onConfirmation = onConfirmation
@@ -1474,7 +1464,7 @@ fun WhatsAppFormattedMessage(
                     }
                     else -> {
                         WasmClickableAnnotatedText(
-                            text = parseWhatsAppInlineFormattedText(rawLine, isDark, textColor, monoFontFamily),
+                            text = parseWhatsAppInlineFormattedText(rawLine, isDark, textColor, monoFontFamily, highlightQuery),
                             style = MaterialTheme.typography.bodyMedium,
                             color = textColor,
                             onConfirmation = onConfirmation
@@ -1494,12 +1484,14 @@ fun parseWhatsAppInlineFormattedText(
     text: String,
     isDark: Boolean,
     textColor: Color = if (isDark) Color(0xFFE9EDEF) else Color(0xFF111B21),
-    monoFontFamily: FontFamily = GoogleSansCodeFontFamily
+    monoFontFamily: FontFamily = GoogleSansCodeFontFamily,
+    highlightQuery: String = ""
 ): AnnotatedString = ChatRichTextParser.parseInlineSingleLine(
     text = text,
     isDark = isDark,
     textColor = textColor,
-    monoFontFamily = monoFontFamily
+    monoFontFamily = monoFontFamily,
+    highlightQuery = highlightQuery
 )
 
 /**
@@ -1570,7 +1562,7 @@ fun MediaAttachmentCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 120.dp, max = 220.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { onImageClick(file) }
                 )
             }
