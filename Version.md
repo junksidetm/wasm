@@ -1520,3 +1520,10 @@
   - Unified inline photo, video, and GIF card corner radii to `12.dp` inside bubbles (`ChatScreen.kt`, `WasmChatMediaCards.kt`) and added `semantics { contentDescription = "Read" }` on `WasmDoubleTick`.
 - **Tests (`ChatRichTextParserTest.kt`)**:
   - Added `testSearchQueryHighlightingIsCaseInsensitiveAndNonIntrusiveWhenBlank` covering case-insensitive multi-match highlighting across formatted tokens and blank-query no-op behavior.
+
+
+## [0.12.1] - 2026-11-29 11:26 IST
+- **Release Bump (`app/build.gradle.kts`, `fastlane/metadata/android/en-US/changelogs/22.txt`, `v0.12.1`)**:
+  - Bumped `versionCode` from `21` to `22` and `versionName` from `0.12.0` to `0.12.1`.
+  - Verified baseline CI run `46230591700` (`42/42` JVM unit tests passing across all 11 suites, `:app:lintDebug` successful, universal release APK signed & verified).
+  - Preparing signed release commit, multi-remote mirror synchronization, and signed `v0.12.1` release tags across GitHub (`origin`), GitLab (`gitlab`), and Codeberg (`codeberg`).

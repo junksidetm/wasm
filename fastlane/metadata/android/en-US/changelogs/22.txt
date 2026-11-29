@@ -1,0 +1,3 @@
+- Implemented the Figma SVG speech bubble with an aspect-ratio-locked top-corner tail on the first message of each sender group and clean `16.dp` rounded rectangles for subsequent consecutive messages across both WhatsApp and Instagram chats.
+- Added exact Figma `Double Tick` vector icons with cutout outline strokes for WhatsApp outgoing messages.
+- Added long-press to copy message text with haptic confirmation feedback, case-insensitive search match highlighting inside chat bubbles, multi-line quote accent bar fixes, and unified `12.dp` media card corners.
