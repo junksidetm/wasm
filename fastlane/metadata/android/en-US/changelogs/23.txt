@@ -1,0 +1,4 @@
+- Halved the Figma speech-bubble tail length (~13.5dp) and tightened outer list margins so sent and received messages sit cleanly along the right and left edges.
+- Reduced APK size by over 67 MB by bundling only the WhatsApp emoji font, enabling R8 code shrinking + resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`), and resizing `developer.png` to 256x256.
+- Added in-app GitHub downloading (with live progress) for Facebook & iOS emoji packs that automatically add and activate themselves as selectable options once downloaded.
+- Added custom emoji `.ttf` import from device storage and custom UI font (`.ttf` / `.otf`) import in Font Selection while keeping all bundled fonts.

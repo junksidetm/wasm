@@ -26,6 +26,8 @@ class UserPreferencesRepository(private val context: Context) {
     private val CHAT_WALLPAPER_KEY = stringPreferencesKey("chat_wallpaper")
     private val CHAT_WALLPAPER_IMAGE_PATH_KEY = stringPreferencesKey("chat_wallpaper_image_path")
     private val FONT_SELECTION_KEY = stringPreferencesKey("font_selection")
+    private val CUSTOM_FONT_LABEL_KEY = stringPreferencesKey("custom_font_label")
+    private val CUSTOM_FONT_REVISION_KEY = intPreferencesKey("custom_font_revision")
     private val EMOJI_FONT_KEY = stringPreferencesKey("emoji_font")
     private val EMOJI_REVISION_KEY = intPreferencesKey("emoji_revision")
     private val ARCHIVE_HIDDEN_KEY = booleanPreferencesKey("archive_hidden")
@@ -93,9 +95,18 @@ class UserPreferencesRepository(private val context: Context) {
         prefs[CHAT_WALLPAPER_IMAGE_PATH_KEY]
     }
 
-    // Selected typography family: "google_sans_flex", "sf_pro", "system", "monospace"
+    // Selected typography family: "google_sans_flex", "sf_pro", "system", "monospace", "custom"
     val fontSelection: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[FONT_SELECTION_KEY] ?: "google_sans_flex"
+    }
+
+    // Label & monotonic revision for custom UI font imported from device storage
+    val customFontLabel: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[CUSTOM_FONT_LABEL_KEY]
+    }
+
+    val customFontRevision: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[CUSTOM_FONT_REVISION_KEY] ?: 0
     }
 
     // Selected emoji font pack: defaults to "whatsapp" (WhatsApp 2.26.8.72)
@@ -163,6 +174,24 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs -> prefs[FONT_SELECTION_KEY] = font }
     }
 
+    suspend fun recordCustomFontImport(label: String?) {
+        context.dataStore.edit { prefs ->
+            if (label.isNullOrBlank()) prefs.remove(CUSTOM_FONT_LABEL_KEY) else prefs[CUSTOM_FONT_LABEL_KEY] = label
+            prefs[CUSTOM_FONT_REVISION_KEY] = (prefs[CUSTOM_FONT_REVISION_KEY] ?: 0) + 1
+            prefs[FONT_SELECTION_KEY] = "custom"
+        }
+    }
+
+    suspend fun clearCustomFontPreference(fallbackFontId: String = "google_sans_flex") {
+        context.dataStore.edit { prefs ->
+            prefs.remove(CUSTOM_FONT_LABEL_KEY)
+            prefs[CUSTOM_FONT_REVISION_KEY] = (prefs[CUSTOM_FONT_REVISION_KEY] ?: 0) + 1
+            if (prefs[FONT_SELECTION_KEY] == "custom") {
+                prefs[FONT_SELECTION_KEY] = fallbackFontId
+            }
+        }
+    }
+
     suspend fun saveEmojiFont(emojiPackId: String) {
         context.dataStore.edit { prefs -> prefs[EMOJI_FONT_KEY] = emojiPackId }
     }
@@ -176,11 +205,14 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun bumpEmojiRevisionOnly(packId: String) {
+    suspend fun bumpEmojiRevisionOnly(packId: String, fallbackPackId: String? = null) {
         val labelKey = stringPreferencesKey("emoji_override_label_$packId")
         context.dataStore.edit { prefs ->
             prefs.remove(labelKey)
             prefs[EMOJI_REVISION_KEY] = (prefs[EMOJI_REVISION_KEY] ?: 0) + 1
+            if (fallbackPackId != null && prefs[EMOJI_FONT_KEY] == packId) {
+                prefs[EMOJI_FONT_KEY] = fallbackPackId
+            }
         }
     }
 

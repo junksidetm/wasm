@@ -1527,3 +1527,17 @@
   - Bumped `versionCode` from `21` to `22` and `versionName` from `0.12.0` to `0.12.1`.
   - Verified baseline CI run `46230591700` (`42/42` JVM unit tests passing across all 11 suites, `:app:lintDebug` successful, universal release APK signed & verified).
   - Preparing signed release commit, multi-remote mirror synchronization, and signed `v0.12.1` release tags across GitHub (`origin`), GitLab (`gitlab`), and Codeberg (`codeberg`).
+
+
+## [0.13.0] - 2026-11-29 14:06 IST
+- **Bubble Alignment & Compact Tail (`WasmChatBubbleGeometry.kt`, `ChatScreen.kt`, `InstagramScreen.kt`)**:
+  - Reduced `DEFAULT_TAIL_SCALE` from `0.7f` to `0.32f` (`13.54.dp` protrusion × `11.11.dp` drop) so the tail is over 2x shorter while retaining exact SVG proportions.
+  - Tightened `LazyColumn` horizontal `contentPadding` to `4.dp`, removed extra `Row` horizontal margin in `ExpressiveChatBubble`, and expanded `maxBodyWidth` to `264.dp` (group) / `296.dp` (1-on-1) so left/right message alignment matches the original compact edge spacing.
+- **APK Shrinking (`app/build.gradle.kts`, `proguard-rules.pro`, `assets/fonts/`, `res/drawable-nodpi/developer.png`)**:
+  - Removed bundled `facebook_emoji.ttf` (`37.56 MiB`) and `ios_emoji.ttf` (`30.01 MiB`), retaining only `whatsapp_emoji.ttf` (`33.72 MiB`).
+  - Enabled `isMinifyEnabled = true` and `isShrinkResources = true` in `release`, removed blanket `-keep class androidx.compose.material.icons.**` from `proguard-rules.pro` so R8 tree-shakes unused icons, and excluded extra `META-INF` metadata.
+  - Resized `res/drawable-nodpi/developer.png` from `1080x1080` (`1,765,411` bytes) to `256x256` (`149,943` bytes).
+- **In-App GitHub Emoji Downloader, Custom Device Emoji & Custom Device Font (`AndroidManifest.xml`, `EmojiFontManager.kt`, `UserPreferencesRepository.kt`, `Type.kt`, `Theme.kt`, `MainActivity.kt`, `FontSelectionScreen.kt`, `WhatsAppGroupAndEmojiTest.kt`)**:
+  - Added `INTERNET` permission and `EmojiFontManager.downloadEmojiPackFromGitHub` to download `Facebook Emojis` and `iOS Emojis` directly from GitHub (`junksidetm/wasm` `v0.12.0` / `junksidetm/assests`) with progress reporting, font header/parser validation, and automatic option activation.
+  - Added `EmojiPackOption.CUSTOM` for importing custom `.ttf`/`.otf` emoji packs from device storage and `AppFontOption.CUSTOM` (`CustomUiFontManager`) for importing custom UI fonts while keeping all bundled fonts and inheriting the active emoji fallback.
+  - Bumped `versionCode` from `22` to `23` and `versionName` from `0.12.1` to `0.13.0`, preparing signed release commit & multi-remote `v0.13.0` tags.

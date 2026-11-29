@@ -650,6 +650,7 @@ fun WasmTheme(
     axisConfig: GoogleSansFlexAxisConfig = GoogleSansFlexAxisConfig(),
     emojiFont: String = EmojiPackOption.DEFAULT.id,
     emojiRevision: Int = 0,
+    customFontRevision: Int = 0,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -690,8 +691,8 @@ fun WasmTheme(
     }
 
     val isGoogleSansFlex = AppFontOption.fromId(fontSelection) == AppFontOption.GOOGLE_SANS_FLEX
-    val appFontFamily = remember(context, fontSelection, axisConfig, emojiFont, emojiRevision) {
-        getSelectedAppFontFamily(context, fontSelection, axisConfig, emojiFont, emojiRevision)
+    val appFontFamily = remember(context, fontSelection, axisConfig, emojiFont, emojiRevision, customFontRevision) {
+        getSelectedAppFontFamily(context, fontSelection, axisConfig, emojiFont, emojiRevision, customFontRevision)
     }
     val monoFontFamily = remember(context, emojiFont, emojiRevision) {
         getGoogleSansCodeFontFamily(context, emojiFont, emojiRevision)

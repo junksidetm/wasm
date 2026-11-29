@@ -1,9 +1,12 @@
 package com.mrdartsidetm.wasm.util
 
+import com.mrdartsidetm.wasm.ui.theme.AppFontOption
 import com.mrdartsidetm.wasm.ui.theme.EmojiFontManager
 import com.mrdartsidetm.wasm.ui.theme.EmojiPackOption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -80,8 +83,17 @@ class WhatsAppGroupAndEmojiTest {
         assertEquals("2.26.8.72", EmojiPackOption.WHATSAPP.bundledVersion)
 
         assertEquals(EmojiPackOption.FACEBOOK, EmojiPackOption.fromId("facebook"))
-        assertEquals("fonts/facebook_emoji.ttf", EmojiPackOption.FACEBOOK.bundledAssetPath)
+        assertNull(EmojiPackOption.FACEBOOK.bundledAssetPath)
+        assertNotNull(EmojiPackOption.FACEBOOK.downloadUrl)
         assertEquals("16.0", EmojiPackOption.FACEBOOK.bundledVersion)
+
+        assertEquals(EmojiPackOption.IOS, EmojiPackOption.fromId("ios"))
+        assertNull(EmojiPackOption.IOS.bundledAssetPath)
+        assertNotNull(EmojiPackOption.IOS.downloadUrl)
+        assertNotNull(EmojiPackOption.IOS.fallbackDownloadUrl)
+
+        assertEquals(EmojiPackOption.CUSTOM, EmojiPackOption.fromId("custom"))
+        assertEquals(AppFontOption.CUSTOM, AppFontOption.fromId("custom"))
 
         assertTrue(EmojiFontManager.isValidFontHeader(byteArrayOf(0x00, 0x01, 0x00, 0x00)))
         assertTrue(EmojiFontManager.isValidFontHeader("OTTO".toByteArray()))

@@ -993,7 +993,7 @@ private fun WhatsAppChatDetailScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
                 ) {
                     itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                         val currentDate = extractDate(message.timestamp)
@@ -1188,7 +1188,6 @@ fun ExpressiveChatBubble(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp)
             .padding(bottom = bottomSpacing),
         horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top
@@ -1260,7 +1259,7 @@ fun ExpressiveChatBubble(
                 isFirstInGroup = isFirstInGroup,
                 backgroundColor = bubbleColor,
                 hasFooter = true,
-                maxBodyWidth = if (showGroupAvatar) 252.dp else 282.dp,
+                maxBodyWidth = if (showGroupAvatar) 264.dp else 296.dp,
                 footer = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

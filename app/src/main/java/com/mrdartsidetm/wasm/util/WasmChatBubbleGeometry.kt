@@ -18,8 +18,8 @@ object WasmChatBubbleGeometry {
     const val FOOTER_END_PADDING_DP = 9f
     const val FOOTER_BOTTOM_PADDING_DP = 5f
 
-    // Scale factor matching Normal/Big reference SVGs while staying non-clamped on 1-line bubbles
-    const val DEFAULT_TAIL_SCALE = 0.7f
+    // Compact tail scale (~13.5dp protrusion x 11.1dp drop) keeping exact SVG aspect ratio and tight edge alignment
+    const val DEFAULT_TAIL_SCALE = 0.32f
 
     // Raw SVG tail offsets (in SVG units where rx = 16)
     const val RAW_TAIL_START_INSET = 28.771f

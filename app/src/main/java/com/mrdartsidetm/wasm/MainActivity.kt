@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
             val chatWallpaper by prefs.chatWallpaper.collectAsStateWithLifecycle(initialValue = ChatWallpaperPreset.DEFAULT.id)
             val chatWallpaperImagePath by prefs.chatWallpaperImagePath.collectAsStateWithLifecycle(initialValue = null)
             val fontSelection by prefs.fontSelection.collectAsStateWithLifecycle(initialValue = AppFontOption.GOOGLE_SANS_FLEX.id)
+            val customFontRevision by prefs.customFontRevision.collectAsStateWithLifecycle(initialValue = 0)
             val emojiFont by prefs.emojiFont.collectAsStateWithLifecycle(initialValue = com.mrdartsidetm.wasm.ui.theme.EmojiPackOption.DEFAULT.id)
             val emojiRevision by prefs.emojiRevision.collectAsStateWithLifecycle(initialValue = 0)
             val gsfGrade by prefs.gsfGrade.collectAsStateWithLifecycle(initialValue = 0f)
@@ -133,7 +134,8 @@ class MainActivity : ComponentActivity() {
                 fontSelection = fontSelection,
                 axisConfig = axisConfig,
                 emojiFont = emojiFont,
-                emojiRevision = emojiRevision
+                emojiRevision = emojiRevision,
+                customFontRevision = customFontRevision
             ) {
                 val coroutineScope = rememberCoroutineScope()
                 val whatsappMediaDir = remember { File(applicationContext.filesDir, "media") }

@@ -3,6 +3,7 @@ package com.mrdartsidetm.wasm.ui.theme
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.fonts.FontVariationAxis
+import android.net.Uri
 import android.os.Build
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Immutable
@@ -15,6 +16,8 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.mrdartsidetm.wasm.R
+import java.io.File
+import java.io.FileOutputStream
 
 @Immutable
 data class GoogleSansFlexAxisConfig(
@@ -33,11 +36,64 @@ enum class AppFontOption(val id: String, val displayName: String) {
     GOOGLE_SANS_FLEX("google_sans_flex", "Google Sans Flex"),
     SF_PRO("sf_pro", "SF Pro Display"),
     SYSTEM("system", "System Default"),
-    MONOSPACE("monospace", "Google Sans Code (Monospace)");
+    MONOSPACE("monospace", "Google Sans Code (Monospace)"),
+    CUSTOM("custom", "Custom Font");
 
     companion object {
         fun fromId(id: String): AppFontOption =
             values().firstOrNull { it.id == id } ?: GOOGLE_SANS_FLEX
+    }
+}
+
+object CustomUiFontManager {
+    private const val CUSTOM_FONTS_DIR = "custom_fonts"
+    private const val CUSTOM_FONT_FILENAME = "custom_ui_font.ttf"
+
+    fun customFontFile(context: Context): File =
+        File(File(context.filesDir, CUSTOM_FONTS_DIR), CUSTOM_FONT_FILENAME)
+
+    fun hasCustomFont(context: Context): Boolean {
+        val f = customFontFile(context)
+        return f.exists() && f.length() > 1024L
+    }
+
+    fun importCustomFont(
+        context: Context,
+        uri: Uri,
+        sourceDisplayName: String?
+    ): Result<Pair<String, Long>> {
+        return try {
+            val dir = File(context.filesDir, CUSTOM_FONTS_DIR).apply { mkdirs() }
+            val tempFile = File(dir, "staging_${System.currentTimeMillis()}.ttf")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+            } ?: return Result.failure(IllegalStateException("Could not read selected font file."))
+
+            val destFile = customFontFile(context)
+            val sizeBytes = EmojiFontManager.validateAndPromoteFontFile(tempFile, destFile)
+                .getOrElse { return Result.failure(it) }
+
+            val cleanLabel = sourceDisplayName
+                ?.substringAfterLast('/')
+                ?.removeSuffix(".ttf")
+                ?.removeSuffix(".TTF")
+                ?.removeSuffix(".otf")
+                ?.removeSuffix(".OTF")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: "Custom Font"
+
+            Result.success(cleanLabel to sizeBytes)
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    fun clearCustomFont(context: Context) {
+        runCatching {
+            val f = customFontFile(context)
+            if (f.exists()) f.delete()
+        }
     }
 }
 
@@ -438,18 +494,47 @@ private fun buildCompositeTypefaceFamily(
     return FontFamily(builder.build())
 }
 
+fun getCustomUiFontFamily(
+    context: Context,
+    emojiPackId: String = EmojiPackOption.DEFAULT.id,
+    emojiRevision: Int = 0
+): FontFamily {
+    val file = CustomUiFontManager.customFontFile(context)
+    if (!file.exists() || file.length() <= 1024L) {
+        return getAppFontFamily(context, GoogleSansFlexAxisConfig(), emojiPackId, emojiRevision)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        try {
+            val font = android.graphics.fonts.Font.Builder(file).build()
+            val primaryFamily = android.graphics.fonts.FontFamily.Builder(font).build()
+            return buildCompositeTypefaceFamily(primaryFamily, context, emojiPackId, emojiRevision)
+        } catch (_: Throwable) {
+        }
+    }
+    return try {
+        FontFamily(Typeface.createFromFile(file))
+    } catch (_: Throwable) {
+        FontFamily.Default
+    }
+}
+
 fun getSelectedAppFontFamily(
     context: Context,
     fontSelection: String,
     axisConfig: GoogleSansFlexAxisConfig = GoogleSansFlexAxisConfig(),
     emojiPackId: String = EmojiPackOption.DEFAULT.id,
-    emojiRevision: Int = 0
+    emojiRevision: Int = 0,
+    customFontRevision: Int = 0
 ): FontFamily {
+    // customFontRevision is observed by callers to re-evaluate when custom_ui_font.ttf changes
+    @Suppress("UNUSED_VARIABLE")
+    val rev = customFontRevision
     return when (AppFontOption.fromId(fontSelection)) {
         AppFontOption.GOOGLE_SANS_FLEX -> getAppFontFamily(context, axisConfig, emojiPackId, emojiRevision)
         AppFontOption.SF_PRO -> getSfProFontFamily(context, emojiPackId, emojiRevision)
         AppFontOption.SYSTEM -> getSystemFontFamilyWithEmoji(context, emojiPackId, emojiRevision)
         AppFontOption.MONOSPACE -> getGoogleSansCodeFontFamily(context, emojiPackId, emojiRevision)
+        AppFontOption.CUSTOM -> getCustomUiFontFamily(context, emojiPackId, emojiRevision)
     }
 }
 

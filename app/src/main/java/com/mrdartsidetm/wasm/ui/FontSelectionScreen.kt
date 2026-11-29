@@ -1,5 +1,7 @@
 package com.mrdartsidetm.wasm.ui
 
+import android.content.Context
+import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,8 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.Refresh
@@ -45,6 +50,7 @@ import com.mrdartsidetm.wasm.ui.motion.WasmMotionTokens
 import com.mrdartsidetm.wasm.ui.motion.wasmFeatheredVerticalViewport
 import com.mrdartsidetm.wasm.ui.motion.wasmLuminousElasticClickable
 import com.mrdartsidetm.wasm.ui.theme.AppFontOption
+import com.mrdartsidetm.wasm.ui.theme.CustomUiFontManager
 import com.mrdartsidetm.wasm.ui.theme.EmojiFontManager
 import com.mrdartsidetm.wasm.ui.theme.EmojiPackOption
 import com.mrdartsidetm.wasm.ui.theme.LocalWasmMonoFontFamily
@@ -54,10 +60,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+private fun resolveUriDisplayName(context: Context, uri: Uri): String? {
+    return runCatching {
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+        }
+    }.getOrNull()
+}
+
 /**
- * Dedicated Font Selection & Google Sans Flex Variable Font Axes Tuner.
- * Sliders appear strictly when Google Sans Flex is active, matching Wallet-Flutter's
- * PersonalizationPage variable axis tuner.
+ * Dedicated Font Selection, GitHub Emoji Pack Downloader, Custom Font/Emoji Importer,
+ * and Google Sans Flex Variable Font Axes Tuner.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,40 +83,72 @@ fun FontSelectionScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     BackHandler(onBack = onBack)
+
     val selectedFontId by prefs.fontSelection.collectAsStateWithLifecycle(initialValue = AppFontOption.GOOGLE_SANS_FLEX.id)
     val selectedFont = AppFontOption.fromId(selectedFontId)
+    val customFontLabel by prefs.customFontLabel.collectAsStateWithLifecycle(initialValue = null)
+    val customFontRevision by prefs.customFontRevision.collectAsStateWithLifecycle(initialValue = 0)
+
     val selectedEmojiId by prefs.emojiFont.collectAsStateWithLifecycle(initialValue = EmojiPackOption.DEFAULT.id)
     val selectedEmoji = EmojiPackOption.fromId(selectedEmojiId)
     val emojiRevision by prefs.emojiRevision.collectAsStateWithLifecycle(initialValue = 0)
     val monoFontFamily = LocalWasmMonoFontFamily.current
 
     var pendingUpdatePack by remember { mutableStateOf<EmojiPackOption?>(null) }
+    var downloadingPack by remember { mutableStateOf<EmojiPackOption?>(null) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
 
     val emojiFontPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        val pack = pendingUpdatePack ?: EmojiPackOption.WHATSAPP
+        val pack = pendingUpdatePack ?: EmojiPackOption.CUSTOM
         pendingUpdatePack = null
         if (uri != null) {
             scope.launch {
-                val fileName = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                            if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
-                        }
-                    }.getOrNull()
-                }
+                val fileName = withContext(Dispatchers.IO) { resolveUriDisplayName(context, uri) }
                 val result = withContext(Dispatchers.IO) {
                     EmojiFontManager.installUpdatedEmojiFont(context, pack, uri, fileName)
                 }
                 result.onSuccess { installed ->
                     prefs.recordEmojiOverride(installed.pack.id, installed.label)
-                    snackbarHostState.showSnackbar("Updated ${installed.pack.displayName} (${installed.label})")
+                    snackbarHostState.showSnackbar("Installed ${installed.pack.displayName} (${installed.label})")
                 }.onFailure { err ->
-                    snackbarHostState.showSnackbar(err.message ?: "Failed to update emoji font")
+                    snackbarHostState.showSnackbar(err.message ?: "Failed to import emoji font")
                 }
             }
+        }
+    }
+
+    val customUiFontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val fileName = withContext(Dispatchers.IO) { resolveUriDisplayName(context, uri) }
+                val result = withContext(Dispatchers.IO) {
+                    CustomUiFontManager.importCustomFont(context, uri, fileName)
+                }
+                result.onSuccess { (label, _) ->
+                    prefs.recordCustomFontImport(label)
+                    snackbarHostState.showSnackbar("Added & activated custom font: $label")
+                }.onFailure { err ->
+                    snackbarHostState.showSnackbar(err.message ?: "Failed to import custom font")
+                }
+            }
+        }
+    }
+
+    val hasCustomUiFont = remember(customFontRevision) { CustomUiFontManager.hasCustomFont(context) }
+    val visibleFontOptions = remember(hasCustomUiFont) {
+        AppFontOption.values().filter { it != AppFontOption.CUSTOM || hasCustomUiFont }
+    }
+
+    val installedEmojiPacks = remember(emojiRevision) {
+        EmojiPackOption.values().filter { EmojiFontManager.isPackInstalled(context, it) }
+    }
+    val downloadableEmojiPacks = remember(emojiRevision) {
+        EmojiPackOption.values().filter {
+            it.downloadUrl != null && !EmojiFontManager.hasOverride(context, it.id)
         }
     }
 
@@ -142,7 +188,12 @@ fun FontSelectionScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Live Typography Tester Card (inherits dynamic Typography from WasmTheme)
+            // Live Typography Tester Card
+            val previewFontTitle = if (selectedFont == AppFontOption.CUSTOM && !customFontLabel.isNullOrBlank()) {
+                customFontLabel!!
+            } else {
+                selectedFont.displayName
+            }
             Card(
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
@@ -162,7 +213,7 @@ fun FontSelectionScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     AnimatedContent(
-                        targetState = selectedFont.displayName,
+                        targetState = previewFontTitle,
                         transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
                         label = "fontPreviewName"
                     ) { name ->
@@ -213,7 +264,7 @@ fun FontSelectionScreen(
                 }
             }
 
-            // Font Family Connected Card List
+            // Font Family Connected Card List (All bundled fonts + Custom Font from Device)
             Card(
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
@@ -223,13 +274,19 @@ fun FontSelectionScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
-                    AppFontOption.values().forEachIndexed { idx, option ->
+                    visibleFontOptions.forEachIndexed { idx, option ->
                         val isSelected = option == selectedFont
                         val previewFamily = when (option) {
                             AppFontOption.SF_PRO -> SfProRegular
                             AppFontOption.SYSTEM -> FontFamily.SansSerif
                             AppFontOption.MONOSPACE -> monoFontFamily
                             AppFontOption.GOOGLE_SANS_FLEX -> MaterialTheme.typography.bodyLarge.fontFamily ?: FontFamily.SansSerif
+                            AppFontOption.CUSTOM -> MaterialTheme.typography.bodyLarge.fontFamily ?: FontFamily.SansSerif
+                        }
+                        val labelText = if (option == AppFontOption.CUSTOM && !customFontLabel.isNullOrBlank()) {
+                            customFontLabel!!
+                        } else {
+                            option.displayName
                         }
 
                         Row(
@@ -243,7 +300,7 @@ fun FontSelectionScreen(
                                 )
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Surface(
                                 shape = CircleShape,
@@ -260,12 +317,41 @@ fun FontSelectionScreen(
                                 }
                             }
 
-                            Text(
-                                text = option.displayName,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = previewFamily),
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = labelText,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontFamily = previewFamily),
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (option == AppFontOption.CUSTOM) {
+                                    Text(
+                                        text = "Custom font from device",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
+                            if (option == AppFontOption.CUSTOM) {
+                                IconButton(
+                                    onClick = {
+                                        CustomUiFontManager.clearCustomFont(context)
+                                        scope.launch {
+                                            prefs.clearCustomFontPreference()
+                                            snackbarHostState.showSnackbar("Removed custom font")
+                                        }
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Remove custom font",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
 
                             AnimatedVisibility(
                                 visible = isSelected,
@@ -288,17 +374,51 @@ fun FontSelectionScreen(
                                 }
                             }
                         }
-                        if (idx < AppFontOption.values().lastIndex) {
+
+                        if (idx < visibleFontOptions.lastIndex) {
                             Divider(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                             )
                         }
                     }
+
+                    Divider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (hasCustomUiFont) "Replace Custom Font" else "Add Custom Font",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Import any .ttf or .otf font file from device",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { customUiFontPickerLauncher.launch(arrayOf("*/*")) }
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (hasCustomUiFont) "Replace" else "Browse")
+                        }
+                    }
                 }
             }
 
-            // Emoji Style Connected Card List (WhatsApp default, Facebook switchable, & updatable .ttf)
+            // Emoji Style Card (WhatsApp bundled default + GitHub downloads + Custom device .ttf)
             Card(
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
@@ -322,26 +442,36 @@ fun FontSelectionScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Default is WhatsApp; switch packs or update with any .ttf",
+                                text = "WhatsApp is bundled; download more from GitHub or import a .ttf",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    EmojiPackOption.values().forEachIndexed { idx, pack ->
+                    // 1. Installed / Active Emoji Options
+                    installedEmojiPacks.forEachIndexed { idx, pack ->
                         val isSelected = pack == selectedEmoji
                         val customLabel by prefs.emojiOverrideLabelFlow(pack.id)
                             .collectAsStateWithLifecycle(initialValue = null)
                         val hasOverride = remember(pack.id, emojiRevision) {
                             EmojiFontManager.hasOverride(context, pack.id)
                         }
+                        val sizeMbText = remember(pack.id, emojiRevision) {
+                            val bytes = EmojiFontManager.installedSizeBytes(context, pack.id)
+                            if (bytes > 0L) String.format("%.1f MB", bytes / (1024f * 1024f)) else null
+                        }
                         val versionBadge = when {
-                            hasOverride && !customLabel.isNullOrBlank() -> "Updated: $customLabel"
-                            hasOverride -> "Updated .ttf"
-                            pack == EmojiPackOption.DEFAULT -> "v${pack.bundledVersion} · Default"
-                            pack.bundledAssetPath != null -> "v${pack.bundledVersion}"
-                            else -> pack.bundledVersion
+                            pack == EmojiPackOption.WHATSAPP && hasOverride ->
+                                "Updated: ${customLabel ?: ".ttf"}"
+                            pack == EmojiPackOption.CUSTOM && !customLabel.isNullOrBlank() ->
+                                "$customLabel${sizeMbText?.let { " · $it" } ?: ""}"
+                            hasOverride ->
+                                "Downloaded ${customLabel ?: "v${pack.bundledVersion}"}${sizeMbText?.let { " · $it" } ?: ""}"
+                            pack == EmojiPackOption.DEFAULT ->
+                                "v${pack.bundledVersion} · Default"
+                            else ->
+                                pack.bundledVersion
                         }
 
                         Row(
@@ -391,19 +521,26 @@ fun FontSelectionScreen(
 
                             if (pack != EmojiPackOption.SYSTEM) {
                                 if (hasOverride) {
+                                    val isBundledOverride = pack == EmojiPackOption.WHATSAPP
                                     IconButton(
                                         onClick = {
                                             EmojiFontManager.clearPackOverride(context, pack)
                                             scope.launch {
-                                                prefs.bumpEmojiRevisionOnly(pack.id)
-                                                snackbarHostState.showSnackbar("Restored bundled ${pack.displayName}")
+                                                prefs.bumpEmojiRevisionOnly(
+                                                    packId = pack.id,
+                                                    fallbackPackId = if (isBundledOverride) null else EmojiPackOption.WHATSAPP.id
+                                                )
+                                                snackbarHostState.showSnackbar(
+                                                    if (isBundledOverride) "Restored bundled ${pack.displayName}"
+                                                    else "Removed ${pack.displayName}"
+                                                )
                                             }
                                         },
                                         modifier = Modifier.size(34.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Refresh,
-                                            contentDescription = "Restore bundled ${pack.displayName}",
+                                            imageVector = if (isBundledOverride) Icons.Default.Refresh else Icons.Default.DeleteOutline,
+                                            contentDescription = if (isBundledOverride) "Restore bundled ${pack.displayName}" else "Remove ${pack.displayName}",
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -417,7 +554,7 @@ fun FontSelectionScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.UploadFile,
-                                        contentDescription = "Update ${pack.displayName} .ttf",
+                                        contentDescription = "Import ${pack.displayName} .ttf",
                                         modifier = Modifier.size(17.dp)
                                     )
                                 }
@@ -444,11 +581,150 @@ fun FontSelectionScreen(
                                 }
                             }
                         }
-                        if (idx < EmojiPackOption.values().lastIndex) {
+
+                        if (idx < installedEmojiPacks.lastIndex) {
                             Divider(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                             )
+                        }
+                    }
+
+                    // 2. Downloadable Packs from GitHub (Facebook & iOS Emojis)
+                    if (downloadableEmojiPacks.isNotEmpty()) {
+                        Divider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        )
+                        Text(
+                            text = "DOWNLOAD FROM GITHUB",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+                        )
+
+                        downloadableEmojiPacks.forEach { pack ->
+                            val isThisDownloading = downloadingPack == pack
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.CloudDownload,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = pack.displayName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "v${pack.bundledVersion} · ${pack.approxSizeLabel ?: "TTF"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    FilledTonalButton(
+                                        enabled = downloadingPack == null,
+                                        onClick = {
+                                            downloadingPack = pack
+                                            downloadProgress = null
+                                            scope.launch {
+                                                val res = withContext(Dispatchers.IO) {
+                                                    EmojiFontManager.downloadEmojiPackFromGitHub(
+                                                        context = context,
+                                                        pack = pack,
+                                                        onProgress = { pct -> downloadProgress = pct }
+                                                    )
+                                                }
+                                                downloadingPack = null
+                                                downloadProgress = null
+                                                res.onSuccess { installed ->
+                                                    prefs.recordEmojiOverride(installed.pack.id, installed.label)
+                                                    snackbarHostState.showSnackbar("Downloaded & activated ${installed.pack.displayName}")
+                                                }.onFailure { err ->
+                                                    snackbarHostState.showSnackbar(err.message ?: "Download failed")
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Text(if (isThisDownloading) "Downloading…" else "Download")
+                                    }
+                                }
+
+                                if (isThisDownloading) {
+                                    val pct = downloadProgress
+                                    if (pct != null) {
+                                        LinearProgressIndicator(
+                                            progress = pct,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Import Custom Emoji Pack from Device Storage
+                    if (!EmojiFontManager.hasOverride(context, EmojiPackOption.CUSTOM.id)) {
+                        Divider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Custom Emoji Pack",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Import any emoji .ttf file from device storage",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    pendingUpdatePack = EmojiPackOption.CUSTOM
+                                    emojiFontPickerLauncher.launch(arrayOf("*/*"))
+                                }
+                            ) {
+                                Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Import")
+                            }
                         }
                     }
                 }
