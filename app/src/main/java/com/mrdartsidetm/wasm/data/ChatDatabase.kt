@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         InstagramConversationEntity::class,
         InstagramMessageEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class ChatDatabase : RoomDatabase() {
@@ -41,6 +41,15 @@ abstract class ChatDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE whatsapp_conversations ADD COLUMN isLocked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE whatsapp_conversations ADD COLUMN isHidden INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE instagram_conversations ADD COLUMN isLocked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE instagram_conversations ADD COLUMN isHidden INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getDatabase(context: Context): ChatDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -49,7 +58,7 @@ abstract class ChatDatabase : RoomDatabase() {
                     "chat_database"
                 )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

@@ -191,6 +191,9 @@ fun ChatScreen(
     onBackToPlatformChooser: (() -> Unit)? = null,
     onCloseConversation: (() -> Unit)? = null,
     onOpenWallpaper: () -> Unit = {},
+    onToggleChatLock: (conversationId: String, currentlyLocked: Boolean) -> Unit = { id, currentlyLocked ->
+        viewModel.setConversationLocked(id, !currentlyLocked)
+    },
     onConfirmation: (String) -> Unit = {}
 ) {
     val conversations by viewModel.filteredConversations.collectAsStateWithLifecycle()
@@ -205,13 +208,18 @@ fun ChatScreen(
     val importState by viewModel.importUiState.collectAsStateWithLifecycle()
 
     var showIdentityDialog by remember { mutableStateOf(false) }
+    var promptedIdentityConvId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewerMediaItem by remember { mutableStateOf<WasmViewerMediaItem?>(null) }
     var conversationToDelete by remember { mutableStateOf<WhatsAppConversationEntity?>(null) }
     var showClearAllDialog by remember { mutableStateOf(false) }
 
-    // Auto-prompt identity selection if messages exist but identity is not configured
-    LaunchedEffect(senders, currentUser) {
-        if (senders.isNotEmpty() && currentUser.isEmpty() && selectedConversationId != null) {
+    // Auto-prompt identity selection if messages exist and current identity is unset or absent from this chat
+    LaunchedEffect(senders, currentUser, selectedConversationId) {
+        val convId = selectedConversationId
+        if (senders.isNotEmpty() && convId != null && promptedIdentityConvId != convId &&
+            (currentUser.isEmpty() || currentUser !in senders)
+        ) {
+            promptedIdentityConvId = convId
             showIdentityDialog = true
         }
     }
@@ -323,6 +331,11 @@ fun ChatScreen(
                 onBack = { (onCloseConversation ?: { viewModel.closeConversation() }).invoke() },
                 onSwitchIdentity = { showIdentityDialog = true },
                 onOpenWallpaper = onOpenWallpaper,
+                onToggleChatLock = {
+                    activeConversation?.let { conv ->
+                        onToggleChatLock(conv.id, conv.isLocked)
+                    }
+                },
                 onDeleteThisChat = { activeConversation?.let { conversationToDelete = it } },
                 onImageClick = { viewerMediaItem = WasmViewerMediaItem(it, WasmViewerMediaType.PHOTO) },
                 onVideoClick = { viewerMediaItem = WasmViewerMediaItem(it, WasmViewerMediaType.VIDEO) },
@@ -752,6 +765,7 @@ private fun WhatsAppChatDetailScreen(
     onBack: () -> Unit,
     onSwitchIdentity: () -> Unit,
     onOpenWallpaper: () -> Unit,
+    onToggleChatLock: () -> Unit = {},
     onDeleteThisChat: () -> Unit,
     onImageClick: (File) -> Unit,
     onVideoClick: (File) -> Unit,
@@ -952,6 +966,24 @@ private fun WhatsAppChatDetailScreen(
                                                 )
                                             }
                                         )
+                                        val isChatLocked = conversation?.isLocked == true
+                                        DropdownMenuItem(
+                                            text = { Text("Chat Lock") },
+                                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                                            trailingIcon = {
+                                                Switch(
+                                                    checked = isChatLocked,
+                                                    onCheckedChange = {
+                                                        showMenu = false
+                                                        onToggleChatLock()
+                                                    }
+                                                )
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                onToggleChatLock()
+                                            }
+                                        )
                                         DropdownMenuItem(
                                             text = { Text("Delete Chat") },
                                             leadingIcon = {
@@ -993,7 +1025,7 @@ private fun WhatsAppChatDetailScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                         val currentDate = extractDate(message.timestamp)
@@ -1178,6 +1210,7 @@ fun ExpressiveChatBubble(
         Color(0xFF667781)
     }
 
+    val alignment = if (isMe) Alignment.End else Alignment.Start
     val bottomSpacing = if (isLastInGroup) 6.dp else 2.dp
     val mediaFile = remember(mediaDir, message.mediaName) {
         if (!message.mediaName.isNullOrBlank()) File(mediaDir, message.mediaName) else null
@@ -1185,31 +1218,15 @@ fun ExpressiveChatBubble(
     val isStandaloneSticker = mediaFile != null &&
         message.mediaName!!.endsWith(".webp", ignoreCase = true)
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 4.dp)
             .padding(bottom = bottomSpacing),
-        horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
-        verticalAlignment = Alignment.Top
+        horizontalAlignment = alignment
     ) {
-        if (showGroupAvatar) {
-            if (isFirstInGroup) {
-                ConversationAvatar(
-                    title = message.sender,
-                    avatarPath = null,
-                    fallbackColor = getWhatsAppAvatarColor(message.sender),
-                    modifier = Modifier
-                        .padding(end = 6.dp, top = 2.dp)
-                        .size(28.dp),
-                    textStyle = MaterialTheme.typography.labelSmall
-                )
-            } else {
-                Spacer(modifier = Modifier.width(34.dp))
-            }
-        }
-
         if (isStandaloneSticker && mediaFile != null && mediaFile.exists()) {
-            Column(horizontalAlignment = if (isMe) Alignment.End else Alignment.Start) {
+            Column(horizontalAlignment = alignment) {
                 if (showSenderName) {
                     Text(
                         text = message.sender,
@@ -1259,7 +1276,7 @@ fun ExpressiveChatBubble(
                 isFirstInGroup = isFirstInGroup,
                 backgroundColor = bubbleColor,
                 hasFooter = true,
-                maxBodyWidth = if (showGroupAvatar) 264.dp else 296.dp,
+                maxBodyWidth = 304.dp,
                 footer = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

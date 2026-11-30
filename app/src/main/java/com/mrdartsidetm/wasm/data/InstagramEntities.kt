@@ -31,7 +31,9 @@ data class InstagramConversationEntity(
     val messageCount: Int = 0,
     val folderPath: String = "", // Relative path e.g. "inbox/abhijeetyadav_1424166558982770"
     val isArchived: Boolean = false,
-    val avatarPath: String? = null
+    val avatarPath: String? = null,
+    val isLocked: Boolean = false,
+    val isHidden: Boolean = false
 )
 
 /**

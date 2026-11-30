@@ -16,5 +16,7 @@ data class WhatsAppConversationEntity(
     val messageCount: Int = 0,
     val mediaDirName: String = "", // Relative folder name in media directory for this conversation's attachments
     val isArchived: Boolean = false,
-    val avatarPath: String? = null
+    val avatarPath: String? = null,
+    val isLocked: Boolean = false,
+    val isHidden: Boolean = false
 )

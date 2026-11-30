@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.mrdartsidetm.wasm.util.AppLockCrypto
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -31,6 +32,16 @@ class UserPreferencesRepository(private val context: Context) {
     private val EMOJI_FONT_KEY = stringPreferencesKey("emoji_font")
     private val EMOJI_REVISION_KEY = intPreferencesKey("emoji_revision")
     private val ARCHIVE_HIDDEN_KEY = booleanPreferencesKey("archive_hidden")
+
+    // App Lock (General Settings: 4-digit PIN and/or Fingerprint)
+    private val APP_LOCK_ENABLED_KEY = booleanPreferencesKey("app_lock_enabled")
+    private val APP_LOCK_PIN_HASH_KEY = stringPreferencesKey("app_lock_pin_hash")
+    private val APP_LOCK_PIN_SALT_KEY = stringPreferencesKey("app_lock_pin_salt")
+    private val APP_LOCK_BIOMETRIC_KEY = booleanPreferencesKey("app_lock_biometric_enabled")
+
+    // Chat Lock (6-digit numeric PIN only, separate from App Lock)
+    private val CHAT_LOCK_PIN_HASH_KEY = stringPreferencesKey("chat_lock_pin_hash")
+    private val CHAT_LOCK_PIN_SALT_KEY = stringPreferencesKey("chat_lock_pin_salt")
 
     // Google Sans Flex variable font axes
     private val GSF_GRADE_KEY = floatPreferencesKey("gsf_grade")
@@ -126,6 +137,30 @@ class UserPreferencesRepository(private val context: Context) {
     // Whether the Archive card on Home is hidden by long-press
     val isArchiveHidden: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[ARCHIVE_HIDDEN_KEY] ?: false
+    }
+
+    val appLockEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[APP_LOCK_ENABLED_KEY] ?: false
+    }
+
+    val appLockPinHash: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[APP_LOCK_PIN_HASH_KEY]
+    }
+
+    val appLockPinSalt: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[APP_LOCK_PIN_SALT_KEY]
+    }
+
+    val appLockBiometricEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[APP_LOCK_BIOMETRIC_KEY] ?: false
+    }
+
+    val chatLockPinHash: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[CHAT_LOCK_PIN_HASH_KEY]
+    }
+
+    val chatLockPinSalt: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[CHAT_LOCK_PIN_SALT_KEY]
     }
 
     val gsfGrade: Flow<Float> = context.dataStore.data.map { it[GSF_GRADE_KEY] ?: 0f }
@@ -271,6 +306,57 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             if (path == null) prefs.remove(PROFILE_IMAGE_PATH_KEY)
             else prefs[PROFILE_IMAGE_PATH_KEY] = path
+        }
+    }
+
+    suspend fun saveAppLockPin(pin: String, enableBiometric: Boolean? = null) {
+        require(AppLockCrypto.isValidAppLockPin(pin)) { "App Lock PIN must be 4 digits." }
+        val salt = AppLockCrypto.generateSalt()
+        val hash = AppLockCrypto.hashPin(pin, salt)
+        context.dataStore.edit { prefs ->
+            prefs[APP_LOCK_PIN_SALT_KEY] = salt
+            prefs[APP_LOCK_PIN_HASH_KEY] = hash
+            prefs[APP_LOCK_ENABLED_KEY] = true
+            if (enableBiometric != null) {
+                prefs[APP_LOCK_BIOMETRIC_KEY] = enableBiometric
+            }
+        }
+    }
+
+    suspend fun setAppLockBiometricOnly(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[APP_LOCK_BIOMETRIC_KEY] = enabled
+            if (enabled) {
+                prefs[APP_LOCK_ENABLED_KEY] = true
+            } else if (prefs[APP_LOCK_PIN_HASH_KEY].isNullOrBlank()) {
+                prefs[APP_LOCK_ENABLED_KEY] = false
+            }
+        }
+    }
+
+    suspend fun disableAppLock() {
+        context.dataStore.edit { prefs ->
+            prefs[APP_LOCK_ENABLED_KEY] = false
+            prefs[APP_LOCK_BIOMETRIC_KEY] = false
+            prefs.remove(APP_LOCK_PIN_HASH_KEY)
+            prefs.remove(APP_LOCK_PIN_SALT_KEY)
+        }
+    }
+
+    suspend fun saveChatLockPin(pin: String) {
+        require(AppLockCrypto.isValidChatLockPin(pin)) { "Chat Lock PIN must be 6 digits and cannot start with 80085." }
+        val salt = AppLockCrypto.generateSalt()
+        val hash = AppLockCrypto.hashPin(pin, salt)
+        context.dataStore.edit { prefs ->
+            prefs[CHAT_LOCK_PIN_SALT_KEY] = salt
+            prefs[CHAT_LOCK_PIN_HASH_KEY] = hash
+        }
+    }
+
+    suspend fun clearChatLockPin() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(CHAT_LOCK_PIN_HASH_KEY)
+            prefs.remove(CHAT_LOCK_PIN_SALT_KEY)
         }
     }
 }

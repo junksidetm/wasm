@@ -231,6 +231,18 @@ class ChatViewModel(
         }
     }
 
+    fun setConversationLocked(conversationId: String, locked: Boolean) {
+        viewModelScope.launch {
+            chatDao.setConversationLockState(conversationId, locked = locked, hidden = locked)
+        }
+    }
+
+    fun unlockAllLockedConversations() {
+        viewModelScope.launch {
+            chatDao.unlockAllConversations()
+        }
+    }
+
     fun dismissImportState() {
         _importUiState.value = ImportUiState.Idle
     }
@@ -307,52 +319,40 @@ class ChatViewModel(
                         stream.bufferedReader(Charsets.UTF_8).readText()
                     } ?: throw IllegalStateException("Could not read file from storage.")
 
-                    _importUiState.value = ImportUiState.Loading("Parsing messages...")
-                    val lines = text.lines()
-                    val rawEntities = WhatsAppParser.parse(lines)
-                    if (rawEntities.isEmpty()) {
-                        throw IllegalStateException("No valid WhatsApp messages found in this file.")
-                    }
-
-                    val title = extractChatTitle(fileName, rawEntities)
-                    val duplicate = findDuplicateWhatsApp(title, rawEntities)
-                    if (duplicate != null) {
-                        _importUiState.value = ImportUiState.Duplicate(
-                            platform = "whatsapp",
-                            conversationId = duplicate.id,
-                            title = duplicate.title,
-                            messageCount = duplicate.messageCount
-                        )
-                        return@withContext
-                    }
-                    val safeSlug = title.filter { it.isLetterOrDigit() }.take(16).lowercase()
-                    val conversationId = "wa_${System.currentTimeMillis()}_${safeSlug.ifEmpty { "chat" }}"
-
-                    val entities = rawEntities.map { it.copy(conversationId = conversationId) }
-
-                    val lastMsg = entities.lastOrNull { it.content.isNotBlank() }?.content?.take(100) ?: ""
-                    val lastTs = entities.lastOrNull()?.timestamp ?: ""
-
-                    val conversation = WhatsAppConversationEntity(
-                        id = conversationId,
-                        title = title,
-                        lastMessage = lastMsg,
-                        lastTimestamp = lastTs,
-                        messageCount = entities.size,
-                        mediaDirName = ""
+                    persistParsedWhatsAppText(
+                        text = text,
+                        fileName = fileName,
+                        emptyError = "No valid WhatsApp messages found in this file."
                     )
-
-                    _importUiState.value = ImportUiState.Loading("Saving chat to database...")
-                    chatDao.insertMessages(entities)
-                    chatDao.insertConversation(conversation)
-
-                    withContext(Dispatchers.Main) {
-                        selectedConversationId.value = conversationId
-                    }
-
-                    _importUiState.value = ImportUiState.Success(entities.size)
                 } catch (e: Exception) {
                     _importUiState.value = ImportUiState.Error(e.message ?: "Failed to import chat file.")
+                }
+            }
+        }
+    }
+
+    /**
+     * Imports a multi-file WhatsApp export (.txt transcript + accompanying media attachments)
+     * received via Android Share Sheet (`ACTION_SEND_MULTIPLE`).
+     */
+    fun importSharedFiles(
+        chatFile: File,
+        chatFileName: String?,
+        mediaFiles: List<Pair<String, File>>
+    ) {
+        viewModelScope.launch {
+            _importUiState.value = ImportUiState.Loading("Reading shared chat...")
+            withContext(Dispatchers.IO) {
+                try {
+                    val text = chatFile.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    persistParsedWhatsAppText(
+                        text = text,
+                        fileName = chatFileName ?: chatFile.name,
+                        copiedMediaFiles = mediaFiles,
+                        emptyError = "No valid WhatsApp messages found in shared chat."
+                    )
+                } catch (e: Exception) {
+                    _importUiState.value = ImportUiState.Error(e.message ?: "Failed to import shared chat.")
                 }
             }
         }
@@ -367,10 +367,6 @@ class ChatViewModel(
             _importUiState.value = ImportUiState.Loading("Extracting archive & media...")
             withContext(Dispatchers.IO) {
                 try {
-                    if (!mediaDir.exists()) {
-                        mediaDir.mkdirs()
-                    }
-
                     var chatText = ""
                     val tempEntries = mutableListOf<Pair<String, ByteArray>>()
 
@@ -408,61 +404,12 @@ class ChatViewModel(
                     } ?: throw IllegalStateException("Could not open ZIP stream from storage.")
 
                     if (chatText.isNotEmpty()) {
-                        _importUiState.value = ImportUiState.Loading("Parsing messages...")
-                        val lines = chatText.lines()
-                        val rawEntities = WhatsAppParser.parse(lines)
-                        if (rawEntities.isEmpty()) {
-                            throw IllegalStateException("No valid WhatsApp messages found in export.")
-                        }
-
-                        val title = extractChatTitle(fileName, rawEntities)
-                        val duplicate = findDuplicateWhatsApp(title, rawEntities)
-                        if (duplicate != null) {
-                            _importUiState.value = ImportUiState.Duplicate(
-                                platform = "whatsapp",
-                                conversationId = duplicate.id,
-                                title = duplicate.title,
-                                messageCount = duplicate.messageCount
-                            )
-                            return@withContext
-                        }
-                        val safeSlug = title.filter { it.isLetterOrDigit() }.take(16).lowercase()
-                        val conversationId = "wa_${System.currentTimeMillis()}_${safeSlug.ifEmpty { "chat" }}"
-
-                        // Write media to conversation-specific directory
-                        val chatMediaDir = File(mediaDir, conversationId)
-                        chatMediaDir.mkdirs()
-                        val canonicalDirPath = chatMediaDir.canonicalPath + File.separator
-
-                        for ((mediaFileName, bytes) in tempEntries) {
-                            val destFile = File(chatMediaDir, mediaFileName)
-                            if (destFile.canonicalPath.startsWith(canonicalDirPath)) {
-                                destFile.writeBytes(bytes)
-                            }
-                        }
-
-                        val entities = rawEntities.map { it.copy(conversationId = conversationId) }
-                        val lastMsg = entities.lastOrNull { it.content.isNotBlank() }?.content?.take(100) ?: ""
-                        val lastTs = entities.lastOrNull()?.timestamp ?: ""
-
-                        val conversation = WhatsAppConversationEntity(
-                            id = conversationId,
-                            title = title,
-                            lastMessage = lastMsg,
-                            lastTimestamp = lastTs,
-                            messageCount = entities.size,
-                            mediaDirName = conversationId
+                        persistParsedWhatsAppText(
+                            text = chatText,
+                            fileName = fileName,
+                            tempMediaEntries = tempEntries,
+                            emptyError = "No valid WhatsApp messages found in export."
                         )
-
-                        _importUiState.value = ImportUiState.Loading("Saving chat to database...")
-                        chatDao.insertMessages(entities)
-                        chatDao.insertConversation(conversation)
-
-                        withContext(Dispatchers.Main) {
-                            selectedConversationId.value = conversationId
-                        }
-
-                        _importUiState.value = ImportUiState.Success(entities.size)
                     } else {
                         _importUiState.value = ImportUiState.Error("No .txt chat export found inside this ZIP archive.")
                     }
@@ -471,6 +418,79 @@ class ChatViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun persistParsedWhatsAppText(
+        text: String,
+        fileName: String?,
+        tempMediaEntries: List<Pair<String, ByteArray>> = emptyList(),
+        copiedMediaFiles: List<Pair<String, File>> = emptyList(),
+        emptyError: String
+    ) {
+        _importUiState.value = ImportUiState.Loading("Parsing messages...")
+        val rawEntities = WhatsAppParser.parse(text.lines())
+        if (rawEntities.isEmpty()) {
+            throw IllegalStateException(emptyError)
+        }
+
+        val title = extractChatTitle(fileName, rawEntities)
+        val duplicate = findDuplicateWhatsApp(title, rawEntities)
+        if (duplicate != null) {
+            _importUiState.value = ImportUiState.Duplicate(
+                platform = "whatsapp",
+                conversationId = duplicate.id,
+                title = duplicate.title,
+                messageCount = duplicate.messageCount
+            )
+            return
+        }
+
+        val safeSlug = title.filter { it.isLetterOrDigit() }.take(16).lowercase()
+        val conversationId = "wa_${System.currentTimeMillis()}_${safeSlug.ifEmpty { "chat" }}"
+
+        val hasMedia = tempMediaEntries.isNotEmpty() || copiedMediaFiles.isNotEmpty()
+        if (hasMedia) {
+            if (!mediaDir.exists()) mediaDir.mkdirs()
+            val chatMediaDir = File(mediaDir, conversationId).apply { mkdirs() }
+            val canonicalDirPath = chatMediaDir.canonicalPath + File.separator
+
+            for ((mediaFileName, bytes) in tempMediaEntries) {
+                val destFile = File(chatMediaDir, mediaFileName)
+                if (destFile.canonicalPath.startsWith(canonicalDirPath)) {
+                    destFile.writeBytes(bytes)
+                }
+            }
+            for ((mediaFileName, srcFile) in copiedMediaFiles) {
+                val safeName = File(mediaFileName).name
+                val destFile = File(chatMediaDir, safeName)
+                if (srcFile.exists() && destFile.canonicalPath.startsWith(canonicalDirPath)) {
+                    srcFile.copyTo(destFile, overwrite = true)
+                }
+            }
+        }
+
+        val entities = rawEntities.map { it.copy(conversationId = conversationId) }
+        val lastMsg = entities.lastOrNull { it.content.isNotBlank() }?.content?.take(100) ?: ""
+        val lastTs = entities.lastOrNull()?.timestamp ?: ""
+
+        val conversation = WhatsAppConversationEntity(
+            id = conversationId,
+            title = title,
+            lastMessage = lastMsg,
+            lastTimestamp = lastTs,
+            messageCount = entities.size,
+            mediaDirName = if (hasMedia) conversationId else ""
+        )
+
+        _importUiState.value = ImportUiState.Loading("Saving chat to database...")
+        chatDao.insertMessages(entities)
+        chatDao.insertConversation(conversation)
+
+        withContext(Dispatchers.Main) {
+            selectedConversationId.value = conversationId
+        }
+
+        _importUiState.value = ImportUiState.Success(entities.size)
     }
 
     /**

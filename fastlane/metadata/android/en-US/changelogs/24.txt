@@ -1,0 +1,4 @@
+- Restored v0.11.0 left/right sender-receiver bubble layout structure while keeping the v0.13.0 speech-bubble shape, and added automatic identity mismatch prompting so outgoing chats stay aligned on the right.
+- Added Android Share Sheet (ACTION_SEND, ACTION_SEND_MULTIPLE, ACTION_VIEW) direct import so exporting a WhatsApp or Instagram chat opens directly into Wasm.
+- Added App Lock in General Settings supporting a 4-digit numeric PIN, Fingerprint unlock, or both.
+- Added per-chat Chat Lock switch in every chat's 3-dot menu moving locked chats to the hidden "Chats Hidden" page, unlocked via 5 taps on Settings -> About -> Version pill with 6-digit PIN + 5-digit fail-safe reset code (80085).

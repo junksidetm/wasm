@@ -2,6 +2,8 @@ package com.mrdartsidetm.wasm.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.view.HapticFeedbackConstants
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -76,7 +78,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -101,10 +106,13 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
+    onOpenChatsHiddenAuth: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
     val strings = LocalWasmStrings.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -119,8 +127,12 @@ fun AboutScreen(
 
     var versionTapCount by remember { mutableIntStateOf(0) }
     var lastTapTime by remember { mutableLongStateOf(0L) }
+    var activeToast by remember { mutableStateOf<Toast?>(null) }
 
     fun onVersionTap() {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
         val now = System.currentTimeMillis()
         if (now - lastTapTime > 3000L) {
             versionTapCount = 0
@@ -128,14 +140,20 @@ fun AboutScreen(
         lastTapTime = now
         versionTapCount++
 
-        coroutineScope.launch {
-            if (versionTapCount >= 7) {
-                versionTapCount = 0
-                snackbarHostState.showSnackbar("Developer Mode Activated!")
-            } else if (versionTapCount >= 3) {
-                val remaining = 7 - versionTapCount
-                snackbarHostState.showSnackbar("You are $remaining step${if (remaining > 1) "s" else ""} away from Developer Mode")
-            }
+        activeToast?.cancel()
+        if (versionTapCount >= 5) {
+            versionTapCount = 0
+            activeToast = null
+            onOpenChatsHiddenAuth()
+        } else {
+            val remaining = 5 - versionTapCount
+            val toast = Toast.makeText(
+                context,
+                "You are $remaining click${if (remaining == 1) "" else "s"} away",
+                Toast.LENGTH_SHORT
+            )
+            activeToast = toast
+            toast.show()
         }
     }
 

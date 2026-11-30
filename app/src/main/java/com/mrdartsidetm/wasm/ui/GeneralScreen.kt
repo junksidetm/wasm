@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mrdartsidetm.wasm.data.UserPreferencesRepository
+import com.mrdartsidetm.wasm.ui.components.AppLockSettingsDialog
 import com.mrdartsidetm.wasm.ui.localization.LocalWasmStrings
 import com.mrdartsidetm.wasm.ui.motion.wasmElasticClickable
 import com.mrdartsidetm.wasm.ui.motion.wasmLuminousElasticClickable
@@ -43,7 +44,8 @@ private enum class GeneralEntryKey {
     THEME,
     DYNAMIC_COLOR,
     WALLPAPER,
-    FONT_SELECTION
+    FONT_SELECTION,
+    APP_LOCK
 }
 
 /**
@@ -54,6 +56,7 @@ private enum class GeneralEntryKey {
  *   2. Dynamic Color & Variants (opens ColorVariantsScreen; vertical divider before Switch)
  *   3. Wallpaper (opens 9:16 WallpaperScreen HUD)
  *   4. Font Selection (opens FontSelectionScreen with Google Sans Flex axes)
+ *   5. App Lock (4-digit PIN and/or Fingerprint)
  */
 @Composable
 fun GeneralScreen(
@@ -61,6 +64,7 @@ fun GeneralScreen(
     onOpenColorVariants: () -> Unit,
     onOpenWallpaper: () -> Unit,
     onOpenFontSelection: () -> Unit,
+    onOpenAppLockPinSetup: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -75,8 +79,32 @@ fun GeneralScreen(
     val dynamicVariant by prefs.dynamicVariant.collectAsStateWithLifecycle(initialValue = DynamicVariantOption.TONAL_SPOT.id)
     val chatWallpaper by prefs.chatWallpaper.collectAsStateWithLifecycle(initialValue = ChatWallpaperPreset.DEFAULT.id)
     val fontSelection by prefs.fontSelection.collectAsStateWithLifecycle(initialValue = AppFontOption.GOOGLE_SANS_FLEX.id)
+    val appLockEnabled by prefs.appLockEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val appLockPinHash by prefs.appLockPinHash.collectAsStateWithLifecycle(initialValue = null)
+    val appLockBiometricEnabled by prefs.appLockBiometricEnabled.collectAsStateWithLifecycle(initialValue = false)
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showAppLockDialog by remember { mutableStateOf(false) }
+
+    if (showAppLockDialog) {
+        AppLockSettingsDialog(
+            appLockEnabled = appLockEnabled,
+            hasPin = !appLockPinHash.isNullOrBlank(),
+            biometricEnabled = appLockBiometricEnabled,
+            onDismiss = { showAppLockDialog = false },
+            onSetupOrChangePin = {
+                showAppLockDialog = false
+                onOpenAppLockPinSetup()
+            },
+            onToggleBiometric = { enabled ->
+                scope.launch { prefs.setAppLockBiometricOnly(enabled) }
+            },
+            onDisableAppLock = {
+                scope.launch { prefs.disableAppLock() }
+                showAppLockDialog = false
+            }
+        )
+    }
 
     val activeVariantName = if (dynamicColorEnabled) {
         DynamicVariantOption.fromId(dynamicVariant).displayName
@@ -85,19 +113,27 @@ fun GeneralScreen(
     }
     val activeWallpaperName = ChatWallpaperPreset.fromId(chatWallpaper).displayName
     val activeFontName = AppFontOption.fromId(fontSelection).displayName
+    val appLockSummary = when {
+        !appLockEnabled -> "Off"
+        !appLockPinHash.isNullOrBlank() && appLockBiometricEnabled -> "4-digit PIN & Fingerprint"
+        appLockBiometricEnabled -> "Fingerprint"
+        else -> "4-digit PIN"
+    }
 
     val primaryEntries = remember(
         strings,
         searchQuery,
         activeVariantName,
         activeWallpaperName,
-        activeFontName
+        activeFontName,
+        appLockSummary
     ) {
         val all = listOf(
             GeneralEntryKey.THEME to "${strings.themeTitle} ${strings.themeSubtitle} ${strings.themeSystemDefault} ${strings.themeLight} ${strings.themeDark}",
             GeneralEntryKey.DYNAMIC_COLOR to "${strings.dynamicColorVariantsTitle} ${strings.dynamicColorVariantsSubtitle} $activeVariantName",
             GeneralEntryKey.WALLPAPER to "${strings.wallpaperTitle} ${strings.wallpaperSubtitle} $activeWallpaperName",
-            GeneralEntryKey.FONT_SELECTION to "${strings.fontSelectionTitle} ${strings.fontSelectionSubtitle} $activeFontName"
+            GeneralEntryKey.FONT_SELECTION to "${strings.fontSelectionTitle} ${strings.fontSelectionSubtitle} $activeFontName",
+            GeneralEntryKey.APP_LOCK to "App Lock Fingerprint 4-digit PIN security $appLockSummary"
         )
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) all.map { it.first }
@@ -330,6 +366,16 @@ fun GeneralScreen(
                                 shape = shape,
                                 showChevron = true,
                                 onClick = onOpenFontSelection
+                            )
+                        }
+                        GeneralEntryKey.APP_LOCK -> {
+                            GeneralSimpleRowCard(
+                                icon = Icons.Default.Lock,
+                                title = "App Lock",
+                                subtitle = appLockSummary,
+                                shape = shape,
+                                showChevron = true,
+                                onClick = { showAppLockDialog = true }
                             )
                         }
                     }

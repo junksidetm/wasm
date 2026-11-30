@@ -151,13 +151,20 @@ fun HomeScreen(
         }
     }
 
-    val waTitleMap = remember(waConversations) { waConversations.associateBy { it.id } }
-    val igTitleMap = remember(igConversations) { igConversations.associateBy { it.id } }
+    val visibleWaConversations = remember(waConversations) {
+        waConversations.filter { !it.isLocked && !it.isHidden }
+    }
+    val visibleIgConversations = remember(igConversations) {
+        igConversations.filter { !it.isLocked && !it.isHidden }
+    }
 
-    val archivedCount = remember(selectedPlatform, waConversations, igConversations) {
+    val waTitleMap = remember(visibleWaConversations) { visibleWaConversations.associateBy { it.id } }
+    val igTitleMap = remember(visibleIgConversations) { visibleIgConversations.associateBy { it.id } }
+
+    val archivedCount = remember(selectedPlatform, visibleWaConversations, visibleIgConversations) {
         when (selectedPlatform) {
-            HomePlatformTab.WHATSAPP -> waConversations.count { it.isArchived }
-            HomePlatformTab.INSTAGRAM -> igConversations.count { it.isArchived }
+            HomePlatformTab.WHATSAPP -> visibleWaConversations.count { it.isArchived }
+            HomePlatformTab.INSTAGRAM -> visibleIgConversations.count { it.isArchived }
         }
     }
 
@@ -165,8 +172,8 @@ fun HomeScreen(
         selectedPlatform,
         searchQuery,
         isViewingArchive,
-        waConversations,
-        igConversations,
+        visibleWaConversations,
+        visibleIgConversations,
         waMatchingMessages,
         igMatchingMessages,
         waTitleMap,
@@ -176,7 +183,7 @@ fun HomeScreen(
         when (selectedPlatform) {
             HomePlatformTab.WHATSAPP -> {
                 if (q.isNotBlank()) {
-                    val convHits = waConversations
+                    val convHits = visibleWaConversations
                         .filter {
                             (!isViewingArchive || it.isArchived) && (
                                 it.title.lowercase().contains(q) ||
@@ -221,7 +228,7 @@ fun HomeScreen(
                         }
                     convHits + msgHits
                 } else {
-                    waConversations
+                    visibleWaConversations
                         .filter { it.isArchived == isViewingArchive }
                         .map { conv ->
                             HomeChatRowUi(
@@ -238,7 +245,7 @@ fun HomeScreen(
             }
             HomePlatformTab.INSTAGRAM -> {
                 if (q.isNotBlank()) {
-                    val convHits = igConversations
+                    val convHits = visibleIgConversations
                         .filter {
                             (!isViewingArchive || it.isArchived) && (
                                 it.title.lowercase().contains(q) ||
@@ -280,7 +287,7 @@ fun HomeScreen(
                         }
                     convHits + msgHits
                 } else {
-                    igConversations
+                    visibleIgConversations
                         .filter { it.isArchived == isViewingArchive }
                         .map { conv ->
                             HomeChatRowUi(
@@ -518,9 +525,9 @@ fun HomeScreen(
                 val targetPrefix = if (targetPlatform == "instagram") "ig_conv_" else "wa_conv_"
                 val targetKey = "$targetPrefix$targetConvId"
                 val isTargetArchived = if (targetTab == HomePlatformTab.WHATSAPP) {
-                    waConversations.firstOrNull { it.id == targetConvId }?.isArchived == true
+                    visibleWaConversations.firstOrNull { it.id == targetConvId }?.isArchived == true
                 } else {
-                    igConversations.firstOrNull { it.id == targetConvId }?.isArchived == true
+                    visibleIgConversations.firstOrNull { it.id == targetConvId }?.isArchived == true
                 }
 
                 delay(240) // Allow ImportScreen exit animation to reveal Home
@@ -535,9 +542,9 @@ fun HomeScreen(
                 }
 
                 val currentList = if (targetTab == HomePlatformTab.WHATSAPP) {
-                    waConversations.filter { it.isArchived == isTargetArchived }.map { "wa_conv_${it.id}" }
+                    visibleWaConversations.filter { it.isArchived == isTargetArchived }.map { "wa_conv_${it.id}" }
                 } else {
-                    igConversations.filter { it.isArchived == isTargetArchived }.map { "ig_conv_${it.id}" }
+                    visibleIgConversations.filter { it.isArchived == isTargetArchived }.map { "ig_conv_${it.id}" }
                 }
                 val targetIdx = currentList.indexOf(targetKey)
                 if (targetIdx >= 0) {

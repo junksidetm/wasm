@@ -276,6 +276,18 @@ class InstagramViewModel(
         }
     }
 
+    fun setConversationLocked(conversationId: String, locked: Boolean) {
+        viewModelScope.launch {
+            instagramDao.setConversationLockState(conversationId, locked = locked, hidden = locked)
+        }
+    }
+
+    fun unlockAllLockedConversations() {
+        viewModelScope.launch {
+            instagramDao.unlockAllConversations()
+        }
+    }
+
     fun diveIn() {
         viewModelScope.launch {
             instagramDao.setDived(true)

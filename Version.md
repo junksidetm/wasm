@@ -1541,3 +1541,24 @@
   - Added `INTERNET` permission and `EmojiFontManager.downloadEmojiPackFromGitHub` to download `Facebook Emojis` and `iOS Emojis` directly from GitHub (`junksidetm/wasm` `v0.12.0` / `junksidetm/assests`) with progress reporting, font header/parser validation, and automatic option activation.
   - Added `EmojiPackOption.CUSTOM` for importing custom `.ttf`/`.otf` emoji packs from device storage and `AppFontOption.CUSTOM` (`CustomUiFontManager`) for importing custom UI fonts while keeping all bundled fonts and inheriting the active emoji fallback.
   - Bumped `versionCode` from `22` to `23` and `versionName` from `0.12.1` to `0.13.0`, preparing signed release commit & multi-remote `v0.13.0` tags.
+
+## [0.13.1-dev] - 2026-11-30 16:02 IST
+- **Bubble Layout (`v0.11.0`) + Bubble Shape (`v0.13.0`) & Identity Fix (`ChatScreen.kt`, `InstagramScreen.kt`)**:
+  - Restored the `v0.11.0` left/right sender-receiver layout (`Column` / `Box` `Alignment.Start` vs `Alignment.End`, `LazyColumn` `12.dp` horizontal `contentPadding`, `maxBodyWidth = 304.dp` / `300.dp`, sender names inside group bubbles without the `34.dp` left avatar gutter) while retaining the `v0.13.0` `WasmChatBubbleContainer` / `WasmChatBubbleShape` compact-tail geometry.
+  - Updated `ChatScreen` identity auto-prompt so `IdentitySelectionDialog` triggers once per opened conversation whenever `currentUser` is empty or absent from `uniqueSenders`, preventing outgoing bubbles from staying on the left across different chat exports.
+- **Android Share Sheet Direct Import (`AndroidManifest.xml`, `ShareImportHelper.kt`, `ChatViewModel.kt`, `MainActivity.kt`, `ShareImportHelperTest.kt`)**:
+  - Registered `launchMode="singleTop"` and `<intent-filter>` entries for `ACTION_SEND`, `ACTION_SEND_MULTIPLE`, and `ACTION_VIEW` on `MainActivity` so Wasm appears in Android's Share Sheet immediately on WhatsApp chat export (`.txt`, `.zip`, or `.txt` + multi-URI media attachments) as well as Instagram `.zip` exports.
+  - Added `ShareImportHelper` for immediate `Dispatchers.IO` URI staging and classification plus `ChatViewModel.importSharedFiles` sharing duplicate detection and media isolation with `importChatUri`/`importZipUri`.
+- **App Lock in General Settings (`app/build.gradle.kts`, `AppLockCrypto.kt`, `UserPreferencesRepository.kt`, `GeneralScreen.kt`, `LockScreens.kt`, `MainActivity.kt`)**:
+  - Added `androidx.biometric:biometric:1.1.0` and updated `MainActivity` to `FragmentActivity`.
+  - Added `App Lock` in `GeneralScreen` supporting a salted SHA-256 4-digit numeric PIN, Fingerprint unlock (`BiometricPrompt`), or both, with `AppLockGateScreen` locking on launch and background return.
+- **Chat Lock Switch, `"Chats Hidden"` Vault & `80085` Fail-Safe (`WhatsAppConversationEntity.kt`, `InstagramEntities.kt`, `ChatDao.kt`, `InstagramDao.kt`, `ChatDatabase.kt`, `ChatScreen.kt`, `InstagramScreen.kt`, `HomeScreen.kt`, `AboutScreen.kt`, `SettingsScreen.kt`, `ChatsHiddenScreen.kt`, `LockScreens.kt`, `AppLockCryptoTest.kt`)**:
+  - Bumped Room DB to `version = 7` (`MIGRATION_6_7`) adding `isLocked` and `isHidden` to both WhatsApp and Instagram conversations.
+  - Added a `"Chat Lock"` `Switch` inside the 3-dot menu of every WhatsApp and Instagram chat; enabling it requires a strictly 6-digit numeric PIN (no fingerprint, `80085*` prefixes disallowed), hides the chat from `HomeScreen` (list, Archive, and search), and moves it to the `"Chats Hidden"` page.
+  - Replaced the 7-tap placeholder on `AboutScreen`'s Version pill with a 5-tap trigger providing haptic feedback and countdown `Toast`s (`"You are X clicks away"`), opening the full-page 6-digit numeric keypad (`ChatLockPinScreen`) with `"Forgot PIN?"` converting the dot field to 5 digits for the `80085` fail-safe (which opens all locked chats and resets the 6-digit PIN).
+- **Verification**:
+  - Statically verified Kotlin brace/paren balance across all 22 modified/added files and XML tag balance in `AndroidManifest.xml`; cancelled local Gradle daemon (`:app:testDebugUnitTest`) in adherence to `D:\code\GEMINI.md`'s 4 GB RAM constraint — ready for remote GitHub Actions / GitLab CI / Codeberg verification.
+## [0.14.0] - 2026-11-30 16:08 IST
+- **Release Bump (`app/build.gradle.kts`, `fastlane/metadata/android/en-US/changelogs/24.txt`, `v0.14.0`)**:
+  - Bumped `versionCode` from `23` to `24` and `versionName` from `0.13.0` to `0.14.0`.
+  - Preparing signed release commit, signed tag `v0.14.0`, multi-remote push (`origin`, `gitlab`, `codeberg`), and remote CI build/test verification & release publishing.

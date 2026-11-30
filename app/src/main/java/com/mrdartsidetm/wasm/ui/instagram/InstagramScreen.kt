@@ -129,6 +129,9 @@ fun InstagramScreen(
     onBackToPlatformChooser: (() -> Unit)? = null,
     onCloseConversation: (() -> Unit)? = null,
     onOpenWallpaper: () -> Unit = {},
+    onToggleChatLock: (conversationId: String, currentlyLocked: Boolean) -> Unit = { id, currentlyLocked ->
+        viewModel.setConversationLocked(id, !currentlyLocked)
+    },
     onConfirmation: (String) -> Unit = {}
 ) {
     val account by viewModel.account.collectAsStateWithLifecycle()
@@ -224,6 +227,7 @@ fun InstagramScreen(
                     onBack = { (onCloseConversation ?: { viewModel.closeConversation() }).invoke() },
                     onOpenDetails = { viewModel.openConversationDetails() },
                     onOpenWallpaper = onOpenWallpaper,
+                    onToggleChatLock = onToggleChatLock,
                     onImageClick = { viewerMediaItem = WasmViewerMediaItem(it, WasmViewerMediaType.PHOTO) },
                     onVideoClick = { viewerMediaItem = WasmViewerMediaItem(it, WasmViewerMediaType.VIDEO) },
                     onOpenGroupMedia = { list, title -> viewModel.openExpandedMedia(list, title) },
@@ -892,6 +896,9 @@ fun InstagramDmThreadScreen(
     onBack: () -> Unit,
     onOpenDetails: () -> Unit,
     onOpenWallpaper: () -> Unit = {},
+    onToggleChatLock: (conversationId: String, currentlyLocked: Boolean) -> Unit = { id, currentlyLocked ->
+        viewModel.setConversationLocked(id, !currentlyLocked)
+    },
     onImageClick: (File) -> Unit,
     onVideoClick: (File) -> Unit,
     onOpenGroupMedia: (List<Pair<String, File>>, String) -> Unit,
@@ -1131,6 +1138,28 @@ fun InstagramDmThreadScreen(
                                             )
                                         }
                                     )
+                                    val isChatLocked = conversation?.isLocked == true
+                                    DropdownMenuItem(
+                                        text = { Text("Chat Lock") },
+                                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                                        trailingIcon = {
+                                            Switch(
+                                                checked = isChatLocked,
+                                                onCheckedChange = {
+                                                    showMenu = false
+                                                    conversation?.let { conv ->
+                                                        onToggleChatLock(conv.id, conv.isLocked)
+                                                    }
+                                                }
+                                            )
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            conversation?.let { conv ->
+                                                onToggleChatLock(conv.id, conv.isLocked)
+                                            }
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Delete Chat") },
                                         leadingIcon = {
@@ -1185,7 +1214,7 @@ fun InstagramDmThreadScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                             val currentDate = extractDate(message.timestamp)
@@ -1299,6 +1328,8 @@ fun InstagramChatBubble(
 ) {
     val isDark = LocalIsDarkTheme.current
 
+    val bubbleAlignment = if (isMe) Alignment.CenterEnd else Alignment.CenterStart
+
     val incomingBg = if (isDark) Color(0xFF262626) else Color(0xFFEFEFEF)
     val incomingTextColor = if (isDark) Color.White else Color(0xFF1C1E21)
     val bottomSpacing = if (isLastInGroup) 6.dp else 2.dp
@@ -1315,34 +1346,17 @@ fun InstagramChatBubble(
             .padding(bottom = bottomSpacing),
         horizontalAlignment = if (isMe) Alignment.End else Alignment.Start
     ) {
-        Row(
+        Box(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
-            verticalAlignment = Alignment.Top
+            contentAlignment = bubbleAlignment
         ) {
-            if (showGroupAvatar) {
-                if (isFirstInGroup) {
-                    ConversationAvatar(
-                        title = message.sender,
-                        avatarPath = null,
-                        fallbackColor = getAvatarColor(message.sender),
-                        modifier = Modifier
-                            .padding(end = 6.dp, top = 2.dp)
-                            .size(28.dp),
-                        textStyle = MaterialTheme.typography.labelSmall
-                    )
-                } else {
-                    Spacer(modifier = Modifier.width(34.dp))
-                }
-            }
-
             WasmChatBubbleContainer(
                 isOutgoing = isMe,
                 isFirstInGroup = isFirstInGroup,
                 backgroundColor = if (isMe) Color.Unspecified else incomingBg,
                 backgroundBrush = if (isMe) InstagramDmOutgoingGradient else null,
                 hasFooter = hasTimestamp,
-                maxBodyWidth = if (showGroupAvatar) 264.dp else 296.dp,
+                maxBodyWidth = 300.dp,
                 footer = {
                     if (hasTimestamp) {
                         Text(
@@ -1433,7 +1447,7 @@ fun InstagramChatBubble(
 
         // Reaction pill underneath (aligned to bubble body rather than tail gutter)
         if (!message.reactions.isNullOrBlank()) {
-            val reactionStart = if (isMe) 0.dp else (if (showGroupAvatar) 34.dp else 0.dp) + tailProtrusion + 8.dp
+            val reactionStart = if (isMe) 0.dp else tailProtrusion + 8.dp
             val reactionEnd = if (isMe) tailProtrusion + 8.dp else 0.dp
             Surface(
                 shape = RoundedCornerShape(12.dp),

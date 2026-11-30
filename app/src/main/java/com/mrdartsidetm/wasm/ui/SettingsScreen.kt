@@ -89,6 +89,8 @@ fun SettingsScreen(
     selectedLanguageCode: String = "en",
     onReplayOnboarding: () -> Unit = {},
     onSubScreenChanged: (Boolean) -> Unit = {},
+    onOpenAppLockPinSetup: () -> Unit = {},
+    onOpenChatsHiddenAuth: () -> Unit = {},
     onConfirmation: (String) -> Unit = {},
     onBackToHome: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -200,6 +202,7 @@ fun SettingsScreen(
                 onOpenColorVariants = { showColorVariantsScreen = true },
                 onOpenWallpaper = { showWallpaperScreen = true },
                 onOpenFontSelection = { showFontSelectionScreen = true },
+                onOpenAppLockPinSetup = onOpenAppLockPinSetup,
                 onBack = { showGeneralScreen = false }
             )
             SettingsRoute.LANGUAGE -> LanguageChangerScreen(
@@ -220,6 +223,7 @@ fun SettingsScreen(
                 onBack = { showStorageDataScreen = false }
             )
             SettingsRoute.ABOUT -> AboutScreen(
+                onOpenChatsHiddenAuth = onOpenChatsHiddenAuth,
                 onBack = { showAboutScreen = false }
             )
             SettingsRoute.ROOT -> {

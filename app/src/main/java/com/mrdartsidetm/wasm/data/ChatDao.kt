@@ -28,6 +28,12 @@ interface ChatDao {
     @Query("UPDATE whatsapp_conversations SET isArchived = :archived WHERE id = :conversationId")
     suspend fun setConversationArchived(conversationId: String, archived: Boolean)
 
+    @Query("UPDATE whatsapp_conversations SET isLocked = :locked, isHidden = :hidden WHERE id = :conversationId")
+    suspend fun setConversationLockState(conversationId: String, locked: Boolean, hidden: Boolean)
+
+    @Query("UPDATE whatsapp_conversations SET isLocked = 0, isHidden = 0")
+    suspend fun unlockAllConversations()
+
     @Query("UPDATE whatsapp_conversations SET avatarPath = :avatarPath WHERE id = :conversationId")
     suspend fun updateConversationAvatar(conversationId: String, avatarPath: String?)
 

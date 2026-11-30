@@ -1,16 +1,17 @@
 package com.mrdartsidetm.wasm
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -49,20 +50,28 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mrdartsidetm.wasm.data.ChatDatabase
 import com.mrdartsidetm.wasm.data.UserPreferencesRepository
 import com.mrdartsidetm.wasm.ui.ChatScreen
 import com.mrdartsidetm.wasm.ui.ChatViewModel
+import com.mrdartsidetm.wasm.ui.ChatsHiddenScreen
 import com.mrdartsidetm.wasm.ui.HomeScreen
 import com.mrdartsidetm.wasm.ui.ImportScreen
 import com.mrdartsidetm.wasm.ui.SettingsScreen
 import com.mrdartsidetm.wasm.ui.StorageDataScreen
 import com.mrdartsidetm.wasm.ui.StorageScreen
 import com.mrdartsidetm.wasm.ui.WallpaperScreen
+import com.mrdartsidetm.wasm.ui.components.AppLockFourDigitSetupScreen
+import com.mrdartsidetm.wasm.ui.components.AppLockGateScreen
+import com.mrdartsidetm.wasm.ui.components.ChatLockPinMode
+import com.mrdartsidetm.wasm.ui.components.ChatLockPinScreen
 import com.mrdartsidetm.wasm.ui.instagram.InstagramScreen
 import com.mrdartsidetm.wasm.ui.instagram.InstagramViewModel
 import com.mrdartsidetm.wasm.ui.localization.LocalWasmStrings
@@ -84,16 +93,43 @@ import com.mrdartsidetm.wasm.ui.theme.GoogleSansFlexAxisConfig
 import com.mrdartsidetm.wasm.ui.theme.LocalChatWallpaper
 import com.mrdartsidetm.wasm.ui.theme.ThemeModeOption
 import com.mrdartsidetm.wasm.ui.theme.WasmTheme
+import com.mrdartsidetm.wasm.util.DetectedArchivePlatform
+import com.mrdartsidetm.wasm.util.ShareImportHelper
+import com.mrdartsidetm.wasm.util.StagedSharePayload
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
-class MainActivity : ComponentActivity() {
+private enum class ChatLockModalMode {
+    NONE,
+    CREATE_PIN_FOR_CHAT,
+    VERIFY_FOR_VAULT,
+    CREATE_PIN_FOR_VAULT,
+    CHATS_HIDDEN_VAULT
+}
+
+class MainActivity : FragmentActivity() {
+    private var pendingShareIntent by mutableStateOf<Intent?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (ShareImportHelper.hasImportableShareIntent(intent)) {
+            pendingShareIntent = intent
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
+        if (savedInstanceState == null && ShareImportHelper.hasImportableShareIntent(intent)) {
+            pendingShareIntent = intent
+        }
 
         setContent {
             val db = remember { ChatDatabase.getDatabase(applicationContext) }
@@ -143,7 +179,15 @@ class MainActivity : ComponentActivity() {
 
                 val appLanguage by prefs.appLanguage.collectAsStateWithLifecycle(initialValue = "en")
                 val onboardingCompleted by prefs.onboardingCompleted.collectAsStateWithLifecycle(initialValue = null)
+                val appLockEnabled by prefs.appLockEnabled.collectAsStateWithLifecycle(initialValue = null)
+                val appLockPinHash by prefs.appLockPinHash.collectAsStateWithLifecycle(initialValue = null)
+                val appLockPinSalt by prefs.appLockPinSalt.collectAsStateWithLifecycle(initialValue = null)
+                val appLockBiometricEnabled by prefs.appLockBiometricEnabled.collectAsStateWithLifecycle(initialValue = false)
+                val chatLockPinHash by prefs.chatLockPinHash.collectAsStateWithLifecycle(initialValue = null)
+                val chatLockPinSalt by prefs.chatLockPinSalt.collectAsStateWithLifecycle(initialValue = null)
                 var forceShowOnboarding by rememberSaveable { mutableStateOf(false) }
+                var isAppUnlocked by rememberSaveable { mutableStateOf(false) }
+                var suppressNextRelock by remember { mutableStateOf(false) }
 
                 val strings = remember(appLanguage) { wasmStringsFor(appLanguage) }
                 val layoutDirection = remember(appLanguage) {
@@ -183,23 +227,222 @@ class MainActivity : ComponentActivity() {
                 // Direct modal overlays for Wallpaper HUD (opened from chat 3-dots) and Storage & Data (opened from Storage tab)
                 var showWallpaperModal by rememberSaveable { mutableStateOf(false) }
                 var showStorageDataModal by rememberSaveable { mutableStateOf(false) }
+                var showAppLockPinSetup by rememberSaveable { mutableStateOf(false) }
+                var chatLockModalMode by rememberSaveable { mutableStateOf(ChatLockModalMode.NONE) }
+                var pendingLockTargetPlatform by rememberSaveable { mutableStateOf<String?>(null) }
+                var pendingLockTargetConvId by rememberSaveable { mutableStateOf<String?>(null) }
+                var returnToChatsHiddenOnClose by rememberSaveable { mutableStateOf(false) }
 
                 var staggerEntranceToken by rememberSaveable { mutableIntStateOf(0) }
                 val confirmations = remember(coroutineScope) { WasmConfirmationPresenter(coroutineScope) }
                 val animatorsEnabled = rememberAnimatorsEnabled()
                 val showOnboarding = onboardingCompleted == false || forceShowOnboarding
+                val needsAppLockGate = appLockEnabled == true && !isAppUnlocked
+
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner, appLockEnabled) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_STOP -> {
+                                if (!isChangingConfigurations && appLockEnabled == true && !suppressNextRelock) {
+                                    isAppUnlocked = false
+                                }
+                            }
+                            Lifecycle.Event.ON_START -> {
+                                suppressNextRelock = false
+                            }
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                // Process incoming Android Share Sheet / Open-With intents once unlocked
+                LaunchedEffect(pendingShareIntent, onboardingCompleted, appLockEnabled, isAppUnlocked) {
+                    val shareIntent = pendingShareIntent ?: return@LaunchedEffect
+                    if (onboardingCompleted == null || appLockEnabled == null) return@LaunchedEffect
+                    if (appLockEnabled == true && !isAppUnlocked) return@LaunchedEffect
+
+                    pendingShareIntent = null
+                    val payload = withContext(Dispatchers.IO) {
+                        ShareImportHelper.stageShareIntent(applicationContext, shareIntent)
+                    }
+                    if (onboardingCompleted == false) {
+                        prefs.setOnboardingCompleted(true)
+                        forceShowOnboarding = false
+                    }
+                    showImportScreen = false
+                    showWallpaperModal = false
+                    showStorageDataModal = false
+                    chatLockModalMode = ChatLockModalMode.NONE
+                    returnToChatsHiddenOnClose = false
+
+                    when (payload) {
+                        is StagedSharePayload.SingleArchive -> {
+                            when (payload.platform) {
+                                DetectedArchivePlatform.WHATSAPP_TXT -> {
+                                    whatsappViewModel.importChatUri(contentResolver, Uri.fromFile(payload.file), payload.fileName)
+                                    homePreferredPlatform = "whatsapp"
+                                    activeMessagesPlatform = "whatsapp"
+                                }
+                                DetectedArchivePlatform.WHATSAPP_ZIP -> {
+                                    whatsappViewModel.importZipUri(contentResolver, Uri.fromFile(payload.file), payload.fileName)
+                                    homePreferredPlatform = "whatsapp"
+                                    activeMessagesPlatform = "whatsapp"
+                                }
+                                DetectedArchivePlatform.INSTAGRAM_ZIP -> {
+                                    instagramViewModel.importZipUri(contentResolver, Uri.fromFile(payload.file), payload.fileName)
+                                    homePreferredPlatform = "instagram"
+                                    activeMessagesPlatform = "instagram"
+                                }
+                                DetectedArchivePlatform.UNKNOWN -> {
+                                    confirmations.show("Unsupported shared file. Share a WhatsApp .txt/.zip or Instagram .zip export.")
+                                }
+                            }
+                        }
+                        is StagedSharePayload.WhatsAppMultiFile -> {
+                            whatsappViewModel.importSharedFiles(
+                                chatFile = payload.chatFile,
+                                chatFileName = payload.chatFileName,
+                                mediaFiles = payload.mediaFiles
+                            )
+                            homePreferredPlatform = "whatsapp"
+                            activeMessagesPlatform = "whatsapp"
+                        }
+                        StagedSharePayload.Unsupported -> {
+                            confirmations.show("Unsupported shared file. Share a WhatsApp .txt/.zip or Instagram .zip export.")
+                        }
+                    }
+                }
 
                 CompositionLocalProvider(
                     LocalWasmStrings provides strings,
                     LocalLayoutDirection provides layoutDirection,
                     LocalChatWallpaper provides ChatWallpaperConfig(chatWallpaper, chatWallpaperImagePath)
                 ) {
-                    if (onboardingCompleted == null) {
+                    if (onboardingCompleted == null || appLockEnabled == null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(OnboardingBgBottom)
                         )
+                    } else if (needsAppLockGate) {
+                        AppLockGateScreen(
+                            expectedPinHash = appLockPinHash,
+                            expectedPinSalt = appLockPinSalt,
+                            biometricEnabled = appLockBiometricEnabled,
+                            onUnlocked = { isAppUnlocked = true }
+                        )
+                    } else if (showAppLockPinSetup) {
+                        AppLockFourDigitSetupScreen(
+                            onPinCreated = { pin ->
+                                coroutineScope.launch {
+                                    prefs.saveAppLockPin(pin)
+                                    isAppUnlocked = true
+                                    showAppLockPinSetup = false
+                                    confirmations.show("4-digit App Lock PIN saved")
+                                }
+                            },
+                            onBack = { showAppLockPinSetup = false }
+                        )
+                    } else if (chatLockModalMode != ChatLockModalMode.NONE) {
+                        when (chatLockModalMode) {
+                            ChatLockModalMode.CREATE_PIN_FOR_CHAT -> {
+                                ChatLockPinScreen(
+                                    mode = ChatLockPinMode.CREATE,
+                                    expectedPinHash = null,
+                                    expectedPinSalt = null,
+                                    onVerified = {},
+                                    onPinCreated = { pin ->
+                                        coroutineScope.launch {
+                                            prefs.saveChatLockPin(pin)
+                                            val targetPlat = pendingLockTargetPlatform
+                                            val targetId = pendingLockTargetConvId
+                                            if (targetPlat != null && targetId != null) {
+                                                if (targetPlat == "whatsapp") {
+                                                    whatsappViewModel.setConversationLocked(targetId, true)
+                                                    whatsappViewModel.closeConversation()
+                                                } else {
+                                                    instagramViewModel.setConversationLocked(targetId, true)
+                                                    instagramViewModel.closeConversation()
+                                                }
+                                                activeMessagesPlatform = null
+                                                selectedTab = 0
+                                            }
+                                            pendingLockTargetPlatform = null
+                                            pendingLockTargetConvId = null
+                                            chatLockModalMode = ChatLockModalMode.NONE
+                                            confirmations.show("Chat locked & moved to Chats Hidden")
+                                        }
+                                    },
+                                    onFailSafeTriggered = {},
+                                    onBack = {
+                                        pendingLockTargetPlatform = null
+                                        pendingLockTargetConvId = null
+                                        chatLockModalMode = ChatLockModalMode.NONE
+                                    }
+                                )
+                            }
+                            ChatLockModalMode.CREATE_PIN_FOR_VAULT -> {
+                                ChatLockPinScreen(
+                                    mode = ChatLockPinMode.CREATE,
+                                    expectedPinHash = null,
+                                    expectedPinSalt = null,
+                                    onVerified = {},
+                                    onPinCreated = { pin ->
+                                        coroutineScope.launch {
+                                            prefs.saveChatLockPin(pin)
+                                            chatLockModalMode = ChatLockModalMode.CHATS_HIDDEN_VAULT
+                                        }
+                                    },
+                                    onFailSafeTriggered = {},
+                                    onBack = { chatLockModalMode = ChatLockModalMode.NONE }
+                                )
+                            }
+                            ChatLockModalMode.VERIFY_FOR_VAULT -> {
+                                ChatLockPinScreen(
+                                    mode = ChatLockPinMode.VERIFY_OR_FAILSAFE,
+                                    expectedPinHash = chatLockPinHash,
+                                    expectedPinSalt = chatLockPinSalt,
+                                    onVerified = {
+                                        chatLockModalMode = ChatLockModalMode.CHATS_HIDDEN_VAULT
+                                    },
+                                    onPinCreated = {},
+                                    onFailSafeTriggered = {
+                                        coroutineScope.launch {
+                                            whatsappViewModel.unlockAllLockedConversations()
+                                            instagramViewModel.unlockAllLockedConversations()
+                                            prefs.clearChatLockPin()
+                                            chatLockModalMode = ChatLockModalMode.NONE
+                                            confirmations.show("Fail-safe triggered: all chat locks opened & 6-digit PIN reset")
+                                        }
+                                    },
+                                    onBack = { chatLockModalMode = ChatLockModalMode.NONE }
+                                )
+                            }
+                            ChatLockModalMode.CHATS_HIDDEN_VAULT -> {
+                                ChatsHiddenScreen(
+                                    whatsappViewModel = whatsappViewModel,
+                                    instagramViewModel = instagramViewModel,
+                                    onOpenWhatsAppChat = { convId ->
+                                        returnToChatsHiddenOnClose = true
+                                        chatLockModalMode = ChatLockModalMode.NONE
+                                        whatsappViewModel.selectConversation(convId)
+                                        activeMessagesPlatform = "whatsapp"
+                                    },
+                                    onOpenInstagramChat = { convId ->
+                                        returnToChatsHiddenOnClose = true
+                                        chatLockModalMode = ChatLockModalMode.NONE
+                                        instagramViewModel.selectConversation(convId)
+                                        activeMessagesPlatform = "instagram"
+                                    },
+                                    onConfirmation = { confirmations.show(it) },
+                                    onBack = { chatLockModalMode = ChatLockModalMode.NONE }
+                                )
+                            }
+                            ChatLockModalMode.NONE -> Unit
+                        }
                     } else {
                         val onboardingTransition = updateTransition(
                             targetState = showOnboarding,
@@ -268,7 +511,51 @@ class MainActivity : ComponentActivity() {
                                     staggerEntranceToken = staggerEntranceToken,
                                     onStaggerConsumed = { staggerEntranceToken = 0 },
                                     confirmations = confirmations,
-                                    onReplayOnboarding = { forceShowOnboarding = true }
+                                    onReplayOnboarding = { forceShowOnboarding = true },
+                                    onOpenAppLockPinSetup = { showAppLockPinSetup = true },
+                                    onOpenChatsHiddenAuth = {
+                                        chatLockModalMode = if (chatLockPinHash.isNullOrBlank()) {
+                                            ChatLockModalMode.CREATE_PIN_FOR_VAULT
+                                        } else {
+                                            ChatLockModalMode.VERIFY_FOR_VAULT
+                                        }
+                                    },
+                                    onToggleChatLock = { platform, convId, currentlyLocked ->
+                                        if (currentlyLocked) {
+                                            if (platform == "whatsapp") {
+                                                whatsappViewModel.setConversationLocked(convId, false)
+                                            } else {
+                                                instagramViewModel.setConversationLocked(convId, false)
+                                            }
+                                            confirmations.show("Chat unlocked and moved back to Home")
+                                        } else if (chatLockPinHash.isNullOrBlank()) {
+                                            pendingLockTargetPlatform = platform
+                                            pendingLockTargetConvId = convId
+                                            chatLockModalMode = ChatLockModalMode.CREATE_PIN_FOR_CHAT
+                                        } else {
+                                            if (platform == "whatsapp") {
+                                                whatsappViewModel.setConversationLocked(convId, true)
+                                                whatsappViewModel.closeConversation()
+                                            } else {
+                                                instagramViewModel.setConversationLocked(convId, true)
+                                                instagramViewModel.closeConversation()
+                                            }
+                                            activeMessagesPlatform = null
+                                            if (returnToChatsHiddenOnClose) {
+                                                returnToChatsHiddenOnClose = false
+                                                chatLockModalMode = ChatLockModalMode.CHATS_HIDDEN_VAULT
+                                            } else {
+                                                selectedTab = 0
+                                            }
+                                            confirmations.show("Chat locked & moved to Chats Hidden")
+                                        }
+                                    },
+                                    returnToChatsHiddenOnClose = returnToChatsHiddenOnClose,
+                                    onReturnToChatsHidden = {
+                                        returnToChatsHiddenOnClose = false
+                                        chatLockModalMode = ChatLockModalMode.CHATS_HIDDEN_VAULT
+                                    },
+                                    onSuppressNextRelock = { suppressNextRelock = true }
                                 )
                             }
                         }
@@ -302,7 +589,13 @@ class MainActivity : ComponentActivity() {
         staggerEntranceToken: Int,
         onStaggerConsumed: () -> Unit,
         confirmations: WasmConfirmationPresenter,
-        onReplayOnboarding: () -> Unit
+        onReplayOnboarding: () -> Unit,
+        onOpenAppLockPinSetup: () -> Unit,
+        onOpenChatsHiddenAuth: () -> Unit,
+        onToggleChatLock: (platform: String, conversationId: String, currentlyLocked: Boolean) -> Unit,
+        returnToChatsHiddenOnClose: Boolean,
+        onReturnToChatsHidden: () -> Unit,
+        onSuppressNextRelock: () -> Unit
     ) {
         val strings = LocalWasmStrings.current
         val scope = rememberCoroutineScope()
@@ -369,7 +662,7 @@ class MainActivity : ComponentActivity() {
                         whatsappViewModel.closeConversation()
                     }
                     onSetActiveMessagesPlatform(null)
-                    onSelectTab(0)
+                    if (returnToChatsHiddenOnClose) onReturnToChatsHidden() else onSelectTab(0)
                 }
                 activeMessagesPlatform == "instagram" -> {
                     when {
@@ -378,11 +671,11 @@ class MainActivity : ComponentActivity() {
                         igSelectedConversationId != null -> {
                             instagramViewModel.closeConversation()
                             onSetActiveMessagesPlatform(null)
-                            onSelectTab(0)
+                            if (returnToChatsHiddenOnClose) onReturnToChatsHidden() else onSelectTab(0)
                         }
                         else -> {
                             onSetActiveMessagesPlatform(null)
-                            onSelectTab(0)
+                            if (returnToChatsHiddenOnClose) onReturnToChatsHidden() else onSelectTab(0)
                         }
                     }
                 }
@@ -600,6 +893,8 @@ class MainActivity : ComponentActivity() {
                                     selectedLanguageCode = appLanguage,
                                     onReplayOnboarding = onReplayOnboarding,
                                     onSubScreenChanged = onSetSettingsSubScreen,
+                                    onOpenAppLockPinSetup = onOpenAppLockPinSetup,
+                                    onOpenChatsHiddenAuth = onOpenChatsHiddenAuth,
                                     onConfirmation = { confirmations.show(it) },
                                     onBackToHome = {
                                         pagerNavigationTarget = 0
@@ -692,6 +987,7 @@ class MainActivity : ComponentActivity() {
                             "whatsapp" -> ChatScreen(
                                 viewModel = whatsappViewModel,
                                 onImportClick = {
+                                    onSuppressNextRelock()
                                     whatsappPickerLauncher.launch(
                                         arrayOf(
                                             "text/plain",
@@ -703,19 +999,23 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onBackToPlatformChooser = {
                                     onSetActiveMessagesPlatform(null)
-                                    onSelectTab(0)
+                                    if (returnToChatsHiddenOnClose) onReturnToChatsHidden() else onSelectTab(0)
                                 },
                                 onCloseConversation = {
                                     whatsappViewModel.closeConversation()
                                     onSetActiveMessagesPlatform(null)
-                                    onSelectTab(0)
+                                    if (returnToChatsHiddenOnClose) onReturnToChatsHidden() else onSelectTab(0)
                                 },
                                 onOpenWallpaper = { onSetShowWallpaperModal(true) },
+                                onToggleChatLock = { convId, currentlyLocked ->
+                                    onToggleChatLock("whatsapp", convId, currentlyLocked)
+                                },
                                 onConfirmation = { confirmations.show(it) }
                             )
                             "instagram" -> InstagramScreen(
                                 viewModel = instagramViewModel,
                                 onImportClick = {
+                                    onSuppressNextRelock()
                                     instagramPickerLauncher.launch(
                                         arrayOf(
                                             "application/zip",
@@ -726,14 +1026,17 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onBackToPlatformChooser = {
                                     onSetActiveMessagesPlatform(null)
-                                    onSelectTab(0)
+                                    if (returnToChatsHiddenOnClose) onReturnToChatsHidden() else onSelectTab(0)
                                 },
                                 onCloseConversation = {
                                     instagramViewModel.closeConversation()
                                     onSetActiveMessagesPlatform(null)
-                                    onSelectTab(0)
+                                    if (returnToChatsHiddenOnClose) onReturnToChatsHidden() else onSelectTab(0)
                                 },
                                 onOpenWallpaper = { onSetShowWallpaperModal(true) },
+                                onToggleChatLock = { convId, currentlyLocked ->
+                                    onToggleChatLock("instagram", convId, currentlyLocked)
+                                },
                                 onConfirmation = { confirmations.show(it) }
                             )
                         }
