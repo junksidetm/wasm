@@ -1562,3 +1562,8 @@
 - **Release Bump (`app/build.gradle.kts`, `fastlane/metadata/android/en-US/changelogs/24.txt`, `v0.14.0`)**:
   - Bumped `versionCode` from `23` to `24` and `versionName` from `0.13.0` to `0.14.0`.
   - Preparing signed release commit, signed tag `v0.14.0`, multi-remote push (`origin`, `gitlab`, `codeberg`), and remote CI build/test verification & release publishing.
+## [0.14.0-r2] - 2026-11-30 16:17 IST
+- **CI Compilation Fixes (`MainActivity.kt`, `ChatScreen.kt`, `LockScreens.kt`)**:
+  - Switched `LocalLifecycleOwner` import in `MainActivity.kt` to `androidx.compose.ui.platform.LocalLifecycleOwner` (Compose BOM `2023.10.01`).
+  - Added missing `androidx.compose.runtime.saveable.rememberSaveable` import in `ChatScreen.kt`.
+  - Added `surfaceContainerHigh` / `surfaceContainerHighest` extension imports from `com.mrdartsidetm.wasm.ui` in `LockScreens.kt`.

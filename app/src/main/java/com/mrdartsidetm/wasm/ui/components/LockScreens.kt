@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.mrdartsidetm.wasm.ui.motion.wasmElasticClickable
+import com.mrdartsidetm.wasm.ui.surfaceContainerHigh
+import com.mrdartsidetm.wasm.ui.surfaceContainerHighest
 import com.mrdartsidetm.wasm.ui.theme.GoogleSansFlexOnboarding875
 import com.mrdartsidetm.wasm.util.AppLockCrypto
 import kotlinx.coroutines.launch
